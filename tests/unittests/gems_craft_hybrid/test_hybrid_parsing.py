@@ -88,7 +88,7 @@ def test_parse_yaml_hybrid_system_reads_hybrid_fields() -> None:
 
 def test_hybrid_system_duplicate_component_ids_raises() -> None:
     """HybridSystemSchema inherits SystemSchema's unique component id check."""
-    with pytest.raises(ValueError, match=r"Duplicate component id\(s\).*'G'"):
+    with pytest.raises(ValueError, match="Duplicate component id in system: 'G'"):
         HybridSystemSchema.model_validate(
             {
                 "components": [

@@ -230,7 +230,7 @@ system:
 
 def test_parse_yaml_system_duplicate_component_ids_raises() -> None:
     with pytest.raises(
-        ValidationError, match=r"Duplicate component id\(s\).*'generator'"
+        ValidationError, match="Duplicate component id in system: 'generator'"
     ):
         parse_yaml_system(io.StringIO(_SYSTEM_WITH_DUPLICATE_COMPONENT_IDS))
 
