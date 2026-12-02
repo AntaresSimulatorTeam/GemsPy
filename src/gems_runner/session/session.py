@@ -194,35 +194,43 @@ class SimulationSession:
 
         t_start = self.optim_config.time_scope.first_time_step
         t_end = self.optim_config.time_scope.last_time_step
-        # First timestep not covered by any solved block yet.
-        solved_until = t_start
+        # First timestep not covered by the blocks solved so far.
+        covered_until = t_start
         block_id = 0
-        carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
+        # The last solved block and its first timestep, for the carry-over.
+        previous: Optional[Tuple[OptimizationProblem, int]] = None
 
-        while t_start < t_end or solved_until <= t_end:
+        while t_start <= t_end:
             end = min(t_start + block_length, t_end + 1)
-            timesteps = list(range(t_start, end))
-            block = TimeBlock(block_id, timesteps)
-            problem, block_dataframe = self._run_block(
-                block,
-                scenario_ids=[scenario_id],
-                initial_values=carry_over or None,
-            )
-            yield block_dataframe
-            # Written by the caller: not held during the next solve.
-            del block_dataframe
-            solved_until = max(solved_until, end)
-            # Block N and block N+1 share `block_overlap` absolute
-            # timesteps: block N's local indices `block_length - overlap
-            # ...` are block N+1's local indices `0 ...`.
-            delta = block_length - block_overlap
-            t_start += delta
-            carry_over = self._extract_carry_over(
-                problem,
-                local_start=delta,
-                length=carry_over_length,
-            )
-            block_id += 1
+            # A block holding no timestep not already covered is skipped: it
+            # would only re-solve them.
+            if end > covered_until:
+                carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
+                if previous is not None:
+                    # The previous block's local indices `t_start - its start
+                    # ...` are this block's local indices `0 ...`.
+                    problem, previous_start = previous
+                    carry_over = self._extract_carry_over(
+                        problem,
+                        local_start=t_start - previous_start,
+                        length=carry_over_length,
+                    )
+                    # Not held during the next solve.
+                    del problem
+                    previous = None
+                block = TimeBlock(block_id, list(range(t_start, end)))
+                problem, block_dataframe = self._run_block(
+                    block,
+                    scenario_ids=[scenario_id],
+                    initial_values=carry_over or None,
+                )
+                yield block_dataframe
+                # Written by the caller: not held during the next solve.
+                del block_dataframe
+                previous = (problem, t_start)
+                covered_until = end
+                block_id += 1
+            t_start += block_length - block_overlap
 
     def _iter_parallel(self, scenario_id: int) -> Iterator[pd.DataFrame]:
         """Solve the blocks of *scenario_id* independently of each other, and
@@ -339,9 +347,9 @@ class SimulationSession:
 
         The returned arrays keep a ``time`` dimension re-indexed to
         ``0 .. length-1`` so they align with the leading timesteps of the next
-        block's variables.  The window is clamped to the solved block's actual
-        horizon (a truncated final block can be shorter than ``block_length``),
-        so fewer than *length* values may be carried over.
+        block's variables.  Only blocks followed by another one are extracted
+        from, and these all have ``block_length`` timesteps, so the window
+        always fits in the solved block.
 
         Only variables carrying a ``time`` dimension are extracted.
         Time-independent variables (e.g. an investment capacity) are
