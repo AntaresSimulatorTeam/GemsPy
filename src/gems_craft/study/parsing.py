@@ -93,10 +93,11 @@ class SystemSchema(ModifiedBaseModel):
 
     @model_validator(mode="after")
     def _unique_component_ids(self) -> "SystemSchema":
-        ids = [component.id for component in self.components]
-        duplicates = sorted({id_ for id_ in ids if ids.count(id_) > 1})
-        if duplicates:
-            raise ValueError(f"Duplicate component id(s) in system: {duplicates}")
+        seen_ids: set[str] = set()
+        for component in self.components:
+            if component.id in seen_ids:
+                raise ValueError(f"Duplicate component id in system: {component.id!r}")
+            seen_ids.add(component.id)
         return self
 
 
