@@ -145,7 +145,7 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
     # Visit a parse tree produced by ExprParser#timeShift.
     def visitTimeIndex(self, ctx: ExprParser.TimeIndexContext) -> ExpressionNode:
         expr = self._convert_identifier(ctx.IDENTIFIER().getText())  # type: ignore
-        eval_time = ctx.time_expr().accept(self)  # type: ignore
+        eval_time = ctx.time_amount().accept(self)  # type: ignore
         return expr.eval(eval_time)
 
     def visitTimeShift(self, ctx: ExprParser.TimeShiftContext) -> ExpressionNode:
@@ -162,7 +162,7 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         self, ctx: ExprParser.TimeIndexExprContext
     ) -> ExpressionNode:
         expr = ctx.expr().accept(self)  # type: ignore
-        eval_time = ctx.time_expr().accept(self)  # type: ignore
+        eval_time = ctx.time_amount().accept(self)  # type: ignore
         return expr.eval(eval_time)
 
     def visitTimeSum(self, ctx: ExprParser.TimeSumContext) -> ExpressionNode:
@@ -176,7 +176,7 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         other expression is an absolute time index."""
         if ctx.shift() is not None:  # type: ignore
             return relative_time(ctx.shift().accept(self))  # type: ignore
-        return ctx.time_expr().accept(self)  # type: ignore
+        return ctx.time_amount().accept(self)  # type: ignore
 
     def visitAllTimeSum(self, ctx: ExprParser.AllTimeSumContext) -> ExpressionNode:
         shifted_expr = ctx.expr().accept(self)  # type: ignore
@@ -242,8 +242,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         first = -terms[0] if ops[0].text == "-" else terms[0]
         return _fold(first, ops[1:], terms[1:])
 
-    # Visit a parse tree produced by ExprParser#time_expr.
-    def visitTime_expr(self, ctx: ExprParser.Time_exprContext) -> ExpressionNode:
+    # Visit a parse tree produced by ExprParser#time_amount.
+    def visitTime_amount(self, ctx: ExprParser.Time_amountContext) -> ExpressionNode:
         terms = [term.accept(self) for term in ctx.time_term()]  # type: ignore
         first = -terms[0] if ctx.neg is not None else terms[0]  # type: ignore
         return _fold(first, ctx.ops, terms[1:])  # type: ignore
@@ -290,14 +290,14 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
                 f"Function {function_name} is not allowed in a time shift, time index "
                 "or time sum bound."
             )
-        args = [expr.accept(self) for expr in ctx.time_expr()]  # type: ignore
+        args = [expr.accept(self) for expr in ctx.time_amount()]  # type: ignore
         return _apply_function(function_name, args)
 
     # Visit a parse tree produced by ExprParser#timeParenthesis.
     def visitTimeParenthesis(
         self, ctx: ExprParser.TimeParenthesisContext
     ) -> ExpressionNode:
-        return ctx.time_expr().accept(self)  # type: ignore
+        return ctx.time_amount().accept(self)  # type: ignore
 
 
 def _fold(

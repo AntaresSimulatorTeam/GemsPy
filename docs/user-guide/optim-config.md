@@ -344,7 +344,10 @@ at a time step outside the block, whether through a time shift, a time index or
 a time sum, in its expression or in its `lower-bound` and `upper-bound`. Shift
 amounts, time indices and sum bounds are time-independent: they may vary per
 component and scenario only.
-Nothing wraps around the block in `drop` mode.
+In `drop` mode, nothing wraps around the block for that constraint. `drop` only
+applies to the constraints it lists: objective contributions, extra outputs and
+variable bounds always wrap around the block (time steps are taken modulo
+`block-length`).
 
 Examples, in a block of 168 time steps (`t` from 0 to 167):
 

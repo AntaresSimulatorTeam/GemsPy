@@ -30,9 +30,9 @@ expr
     | 'sum' '(' from=sum_bound '..' to=sum_bound ',' expr ')'  # timeSum
     | IDENTIFIER '(' argList? ')'              # function
     | IDENTIFIER '[' shift ']'                 # timeShift
-    | IDENTIFIER '[' time_expr ']'             # timeIndex
+    | IDENTIFIER '[' time_amount ']'           # timeIndex
     | '(' expr ')' '[' shift ']'               # timeShiftExpr
-    | '(' expr ')' '[' time_expr ']'           # timeIndexExpr
+    | '(' expr ')' '[' time_amount ']'         # timeIndexExpr
     ;
 
 argList : expr (',' expr)* ;
@@ -41,7 +41,7 @@ argList : expr (',' expr)* ;
 // "t - ...") or an absolute time index (an expression without "t").
 sum_bound
     : shift
-    | time_expr
+    | time_amount
     ;
 
 atom
@@ -57,7 +57,7 @@ shift: TIME (ops+=('+' | '-') terms+=time_term)*;
 // operators, sums or comparisons. Parameters must be time-independent (checked
 // when the model is created).
 // A unary minus only starts an expression: "-1", "t + (-1)", not "t + -1".
-time_expr: neg='-'? time_term (ops+=('+' | '-') terms+=time_term)*;
+time_amount: neg='-'? time_term (ops+=('+' | '-') terms+=time_term)*;
 
 time_term: time_power (ops+=('*' | '/') factors+=time_power)*;
 
@@ -65,10 +65,10 @@ time_term: time_power (ops+=('*' | '/') factors+=time_power)*;
 time_power: time_factor ('^' time_power)?;
 
 time_factor
-    : NUMBER                                         # timeNumber
-    | IDENTIFIER                                     # timeIdentifier
-    | IDENTIFIER '(' time_expr (',' time_expr)* ')'  # timeFunction
-    | '(' time_expr ')'                              # timeParenthesis
+    : NUMBER                                             # timeNumber
+    | IDENTIFIER                                         # timeIdentifier
+    | IDENTIFIER '(' time_amount (',' time_amount)* ')'  # timeFunction
+    | '(' time_amount ')'                                # timeParenthesis
     ;
 
 
