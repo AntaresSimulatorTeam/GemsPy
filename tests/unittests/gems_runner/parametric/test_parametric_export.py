@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import highspy
 import numpy as np
 import pandas as pd
 import pytest
@@ -41,7 +42,10 @@ from gems_craft.study import (
 from gems_runner.parametric import export_parametric_problems
 from gems_runner.simulation import TimeBlock, build_problem
 from gems_runner.simulation.time_block import parallel_blocks
-from tests.unittests.gems_runner.parametric.reconstruct import solve_realization
+from tests.unittests.gems_runner.parametric.reconstruct import (
+    matrix_entries,
+    solve_realization,
+)
 
 CONSTANT = IndexingStructure(False, False)
 SCENARIO_ONLY = IndexingStructure(False, True)
@@ -50,6 +54,8 @@ TIME_SCENARIO = IndexingStructure(True, True)
 
 SCENARIOS = [0, 1, 2]
 TIME_STEPS = 2
+# Values of `p` making its coefficients zero in the first scenario only.
+P_ZERO_FIRST = [0.0, 0.8, 1.0]
 
 
 def _study(
@@ -59,9 +65,14 @@ def _study(
     fixed_cost: ExpressionNode = literal(0),
     p_values: Optional[List[float]] = None,
     cap_structure: IndexingStructure = SCENARIO_ONLY,
+    cap_offset: Optional[ExpressionNode] = None,
 ) -> Study:
-    """One plant (`gen` bounded by `availability * cap`) meeting a demand,
-    with unsupplied energy at 1000 per unit."""
+    """One plant (`gen` bounded by `availability * cap`, plus
+    `cap_offset * cap` as a second term) meeting a demand, with unsupplied
+    energy at 1000 per unit."""
+    available = availability * var("cap")
+    if cap_offset is not None:
+        available = available + cap_offset * var("cap")
     plant = model(
         id="PLANT",
         parameters=[
@@ -85,7 +96,7 @@ def _study(
                 "balance",
                 var("gen") + var("unsupplied") == param("demand") + param("export"),
             ),
-            Constraint("availability", var("gen") <= availability * var("cap")),
+            Constraint("availability", var("gen") <= available),
         ],
         objective_contributions={
             "operation": (gen_cost * var("gen") + 1000 * var("unsupplied"))
@@ -150,11 +161,6 @@ def _assert_realizations_match(
     [
         pytest.param({}, {"rhs"}, id="rhs"),
         pytest.param({"availability": param("p")}, {"rhs", "coef"}, id="coefficient"),
-        pytest.param(
-            {"availability": param("p"), "p_values": [0.0, 0.8, 1.0]},
-            {"rhs", "coef"},
-            id="coefficient-absent-from-the-mps",
-        ),
         pytest.param({"gen_upper": 10 * param("p")}, {"rhs", "upper"}, id="bound"),
         pytest.param({"gen_cost": 4 * param("p")}, {"rhs", "obj"}, id="objective"),
         pytest.param(
@@ -172,6 +178,57 @@ def test_each_scenario_rebuilt_from_the_export_has_its_own_objective(
 
     assert set(_parameters(tmp_path)["kind"]) == kinds
     _assert_realizations_match(study, tmp_path, [TimeBlock(0, list(range(TIME_STEPS)))])
+
+
+@pytest.mark.parametrize(
+    ("study_kwargs", "kind"),
+    [
+        pytest.param(
+            {"availability": param("p"), "p_values": P_ZERO_FIRST},
+            "coef",
+            id="coefficient",
+        ),
+        pytest.param(
+            # -p * cap + 0.5 * cap: each term non-zero, their sum zero.
+            {
+                "availability": param("p"),
+                "cap_offset": literal(-0.5),
+                "p_values": [0.5, 0.8, 1.0],
+            },
+            "coef",
+            id="coefficient-of-several-terms",
+        ),
+        pytest.param(
+            {"gen_cost": 4 * param("p"), "p_values": P_ZERO_FIRST},
+            "obj",
+            id="objective",
+        ),
+    ],
+)
+def test_a_coefficient_zero_in_the_first_scenario_is_in_the_mps(
+    study_kwargs: Dict[str, Any], kind: str, tmp_path: Path
+) -> None:
+    """The MPS file holds the coefficient with the value 1, so a consumer only
+    replaces it; the Parquet file sets it to zero in scenario 0."""
+    study = _study(**study_kwargs)
+    export_parametric_problems(study, _config(), tmp_path)
+    _assert_realizations_match(study, tmp_path, [TimeBlock(0, list(range(TIME_STEPS)))])
+
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.readModel(str(tmp_path / "problem.mps"))
+    lp = h.getLp()
+    in_mps = matrix_entries(lp)
+    entries = _parameters(tmp_path).query("kind == @kind")
+    assert not entries.empty
+    for (row, col), values in entries.groupby(["row", "col"], dropna=False):
+        by_scenario = dict(zip(values["scenario"], values["value"]))
+        assert by_scenario[0] == 0
+        j = lp.col_names_.index(col)
+        written = (
+            in_mps[(lp.row_names_.index(row), j)] if kind == "coef" else lp.col_cost_[j]
+        )
+        assert written == 1
 
 
 def test_only_entries_that_differ_between_scenarios_are_written(

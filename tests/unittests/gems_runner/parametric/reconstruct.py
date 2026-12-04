@@ -14,10 +14,22 @@
 solves it, as a consumer of the export would."""
 
 from pathlib import Path
+from typing import Dict, Tuple
 
 import highspy
 import numpy as np
 import pandas as pd
+
+
+def matrix_entries(lp: highspy.HighsLp) -> Dict[Tuple[int, int], float]:
+    """Coefficients of the constraint matrix of *lp*, by (row, column)."""
+    matrix = lp.a_matrix_
+    assert matrix.format_ == highspy.MatrixFormat.kColwise
+    return {
+        (int(matrix.index_[k]), col): float(matrix.value_[k])
+        for col in range(lp.num_col_)
+        for k in range(matrix.start_[col], matrix.start_[col + 1])
+    }
 
 
 def solve_realization(
@@ -31,11 +43,15 @@ def solve_realization(
     lp = h.getLp()
     rows = {name: i for i, name in enumerate(lp.row_names_)}
     cols = {name: i for i, name in enumerate(lp.col_names_)}
+    in_mps = matrix_entries(lp)
     constant = 0.0
     selected = (parameters["block"] == block) & (parameters["scenario"] == scenario)
     for entry in parameters[selected].itertuples():
         if entry.kind == "coef":
-            h.changeCoeff(rows[entry.row], cols[entry.col], entry.value)
+            row, col = rows[entry.row], cols[entry.col]
+            # A consumer replaces coefficients, never adds them to the matrix.
+            assert (row, col) in in_mps, f"{entry.row}, {entry.col} not in the MPS"
+            h.changeCoeff(row, col, entry.value)
         elif entry.kind == "rhs":
             i = rows[entry.row]
             lower, upper = lp.row_lower_[i], lp.row_upper_[i]

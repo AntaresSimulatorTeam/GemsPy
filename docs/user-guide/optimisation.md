@@ -165,7 +165,9 @@ MPS file, null when not relevant), `block`, `scenario` and `value`.
 
 - `rhs`: each row of the MPS file has one finite bound, or two equal ones
   (equality); the value replaces it, or both.
-- `coef`: the coefficient may be absent from the MPS file (zero in the first
-  block and scenario); it must then be added.
+- `coef`, `obj`: the coefficient is always in the MPS file, so it is only
+  replaced. When it is zero in the first block and scenario, it is 1 in the
+  MPS file: apply the entries of every block and scenario, the first one
+  included.
 - `obj_const`: the objective constant, not in the MPS file; written for every
   block and scenario when it is not zero.

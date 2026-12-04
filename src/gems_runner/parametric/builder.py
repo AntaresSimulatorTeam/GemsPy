@@ -22,6 +22,11 @@ objective term that depends on such a parameter, whatever the expression.
 Each such element is added to the linopy model for the first realization
 (first block, first scenario: the nominal problem), and its entries that
 differ between realizations are recorded in :class:`ParametricEntries`.
+
+A coefficient zero in the first realization but not in another one is 1 in
+the nominal problem: the MPS file, which drops zeros, then holds every
+coefficient of every realization, so they can all be replaced without
+changing its structure.
 """
 
 from typing import (
@@ -34,6 +39,7 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
+    TypeVar,
 )
 
 import linopy
@@ -162,6 +168,59 @@ def _has_scenario(value: object) -> bool:
 def _varying(values: np.ndarray) -> np.ndarray:
     """Mask of the rows of *values* that differ between realizations (columns)."""
     return ~np.all(values == values[:, :1], axis=1)
+
+
+def _sum_pairs(
+    rows: np.ndarray, cols: np.ndarray, values: np.ndarray
+) -> Tuple[pd.DataFrame, np.ndarray]:
+    """Coefficients summed by (row, column) pair, one row per pair, and the
+    position of the pair of each term (-1 for terms without column).
+
+    *rows* and *cols* are shaped ``(N,)``, *values* ``(N, S)``.
+    """
+    keep = cols != _NO_LABEL
+    keys = [rows[keep], cols[keep]]
+    summed = pd.DataFrame(values[keep]).groupby(keys).sum()
+    pair = np.full(len(cols), -1)
+    pair[keep] = summed.index.get_indexer(pd.MultiIndex.from_arrays(keys))
+    return summed, pair
+
+
+def _nominal_coefficients(
+    summed: pd.DataFrame, pair: np.ndarray, values: np.ndarray
+) -> Optional[np.ndarray]:
+    """Coefficient of each term in the nominal problem: its value in the first
+    realization, except for pairs zero there but not in another realization,
+    which sum to 1 (on their first term).
+
+    ``None`` when there is no such pair.
+    """
+    sums = summed.to_numpy()
+    placeholder = (sums[:, 0] == 0) & (sums != 0).any(axis=1)
+    in_placeholder = np.append(placeholder, False)[pair]
+    if not in_placeholder.any():
+        return None
+    coeffs = values[:, 0].copy()
+    coeffs[in_placeholder] = 0
+    terms = np.flatnonzero(in_placeholder)
+    _, first = np.unique(pair[terms], return_index=True)
+    coeffs[terms[first]] = 1
+    return coeffs
+
+
+ExprT = TypeVar("ExprT", linopy.Constraint, linopy.LinearExpression)
+
+
+def _with_coeffs(
+    expr: ExprT, coeffs: Optional[np.ndarray], dims: List[Hashable], shape: List[int]
+) -> ExprT:
+    """*expr* with the coefficients *coeffs* (flattened from *dims* of sizes
+    *shape*), unchanged when ``None``."""
+    if coeffs is None:
+        return expr
+    return type(expr)(
+        expr.data.assign(coeffs=(dims, coeffs.reshape(shape))), expr.model
+    )
 
 
 def _as_array(
@@ -306,26 +365,6 @@ class _ParametricProblemBuilder(_OptimizationProblemBuilder):
             cols=None if cols is None else cols[keep],
         )
 
-    def _add_coefficients(
-        self, kind: str, rows: np.ndarray, cols: np.ndarray, values: np.ndarray
-    ) -> None:
-        """Sum the coefficients of each (row, variable) pair, then record the
-        pairs whose coefficient differs between realizations.
-
-        *rows* and *cols* are shaped ``(N,)``, *values* ``(N, S)``.
-        """
-        keep = cols != _NO_LABEL
-        summed = pd.DataFrame(values[keep]).groupby([rows[keep], cols[keep]]).sum()
-        summed_values = summed.to_numpy()
-        varying = _varying(summed_values)
-        index = summed.index[varying]
-        self.entries.add(
-            kind,
-            summed_values[varying],
-            rows=index.get_level_values(0).to_numpy(),
-            cols=index.get_level_values(1).to_numpy(),
-        )
-
     # ------------------------------------------------------------------
     # Variables: shared by all realizations, bounds may depend on them
     # ------------------------------------------------------------------
@@ -392,30 +431,45 @@ class _ParametricProblemBuilder(_OptimizationProblemBuilder):
             super()._add_constraint(constraint, name)
             return
 
-        super()._add_constraint(constraint.isel({SCENARIO: 0}), name)
-        row_labels = self.linopy_model.constraints[name].labels
-
         n = self._n_realizations
-        sizes = {**constraint.coeffs.sizes, **constraint.rhs.sizes, SCENARIO: n}
-        row_dims: List[Hashable] = list(row_labels.dims)
-        rows = _as_array(row_labels, row_dims, sizes).reshape(-1)  # (R,)
+        data = constraint.data
+        sizes = {**data.sizes, SCENARIO: n}
+        row_dims: List[Hashable] = [d for d in data.dims if d not in (TERM, SCENARIO)]
+        n_terms = sizes[TERM]
         cols = _as_array(
             _drop_scenario(constraint.vars), row_dims + [TERM], sizes
         ).reshape(
-            len(rows), -1
-        )  # (R, T)
+            -1
+        )  # (R * T,)
         coeffs = _as_array(
             constraint.coeffs, row_dims + [TERM, SCENARIO], sizes
         ).reshape(
             -1, n
         )  # (R * T, S)
+        # Rows by position: their labels exist once they are added.
+        positions = np.repeat(np.arange(len(cols) // n_terms), n_terms)
+        summed, pair = _sum_pairs(positions, cols, coeffs)
+
+        super()._add_constraint(
+            _with_coeffs(
+                constraint.isel({SCENARIO: 0}),
+                _nominal_coefficients(summed, pair, coeffs),
+                row_dims + [TERM],
+                [sizes[d] for d in row_dims] + [n_terms],
+            ),
+            name,
+        )
+
+        row_labels = self.linopy_model.constraints[name].labels
+        rows = _as_array(row_labels, row_dims, sizes).reshape(-1)  # (R,)
         rhs = _as_array(constraint.rhs, row_dims + [SCENARIO], sizes).reshape(-1, n)
 
-        # One entry per term; terms of rows absent from the model are dropped.
-        term_rows = np.repeat(rows, cols.shape[1])
-        in_model = term_rows != _NO_LABEL
-        self._add_coefficients(
-            "coef", term_rows[in_model], cols.reshape(-1)[in_model], coeffs[in_model]
+        # Pairs of rows absent from the model are dropped.
+        self._add_varying(
+            "coef",
+            summed.to_numpy(),
+            rows=rows[summed.index.get_level_values(0).to_numpy()],
+            cols=summed.index.get_level_values(1).to_numpy(),
         )
         self._add_varying("rhs", rhs, rows=rows)
 
@@ -449,9 +503,19 @@ class _ParametricProblemBuilder(_OptimizationProblemBuilder):
             sizes = {**total_obj.coeffs.sizes, SCENARIO: n}
             cols = _as_array(_drop_scenario(total_obj.vars), [TERM], sizes)
             coeffs = _as_array(total_obj.coeffs, [TERM, SCENARIO], sizes)
-            self._add_coefficients("obj", np.full(len(cols), _NO_LABEL), cols, coeffs)
+            summed, pair = _sum_pairs(np.full(len(cols), _NO_LABEL), cols, coeffs)
+            self._add_varying(
+                "obj",
+                summed.to_numpy(),
+                cols=summed.index.get_level_values(1).to_numpy(),
+            )
             constants = _as_array(total_obj.const, [SCENARIO], {SCENARIO: n})
-            total_obj = total_obj.isel({SCENARIO: 0})
+            total_obj = _with_coeffs(
+                total_obj.isel({SCENARIO: 0}),
+                _nominal_coefficients(summed, pair, coeffs),
+                [TERM],
+                [len(cols)],
+            )
 
         nominal_constant = super()._set_objective(total_obj)
         if constants is None:
