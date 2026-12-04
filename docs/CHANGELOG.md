@@ -9,6 +9,9 @@ All notable changes to GemsPy are documented here.
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
   (`DisplayPriority` enum).
+### Changed
+- Xpress now receives the problem in memory through linopy's direct API, like
+  HiGHS and Gurobi, instead of through an LP file.
 
 ## [0.4.0] - 2026-11-20
 
