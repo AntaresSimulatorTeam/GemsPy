@@ -302,27 +302,26 @@ def test_run_study_writes_a_table_folder(tmp_path: Path, fmt: Any, ext: str) -> 
 
 
 @pytest.mark.parametrize("with_output_dir", [False, True])
-def test_sequential_mode_with_a_single_time_step_raises(
-    tmp_path: Path, with_output_dir: bool, monkeypatch: pytest.MonkeyPatch
+def test_sequential_mode_with_a_single_time_step_runs(
+    tmp_path: Path, with_output_dir: bool
 ) -> None:
-    # Sequential mode solves no block on a single time step: raise before
-    # anything is solved or written, rather than return an empty table.
-    solved: List[Any] = []
-    monkeypatch.setattr(
-        SimulationSession, "_solve_block", lambda self, *a: solved.append(a)
-    )
+    # A one-timestep time scope is solved as a single block holding that
+    # timestep (#345, bug 2), in memory and on disk alike.
     config = OptimConfig(
-        time_scope=TimeScopeConfig(first_time_step=0, last_time_step=0),
+        time_scope=TimeScopeConfig(first_time_step=1, last_time_step=1),
         scenario_scope=ScenarioScopeConfig(include=[0]),
         resolution=ResolutionConfig(
             mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS, block_length=2
         ),
     )
     kwargs = {"output_dir": tmp_path} if with_output_dir else {}
-    with pytest.raises(ValueError, match=r"single time step \(0\.\.0\)"):
-        _session(config, **kwargs).run()
-    assert solved == []
-    assert not (tmp_path / SIMULATION_TABLE_FOLDER).exists()
+    table = _session(config, **kwargs).run()
+
+    data = table.to_pandas(load_all=True)
+    assert set(data["block"]) == {0}
+    assert set(data["absolute_time_index"].dropna().astype(int)) == {1}
+    assert not table.objective_values().empty
+    assert (tmp_path / SIMULATION_TABLE_FOLDER).exists() == with_output_dir
 
 
 def test_a_relative_output_dir_is_opened_where_it_was_written(
