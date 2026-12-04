@@ -91,6 +91,15 @@ class SystemSchema(ModifiedBaseModel):
     components: List[ComponentSchema] = Field(default_factory=list)
     connections: Optional[List[PortConnectionsSchema]] = None
 
+    @model_validator(mode="after")
+    def _unique_component_ids(self) -> "SystemSchema":
+        seen_ids: set[str] = set()
+        for component in self.components:
+            if component.id in seen_ids:
+                raise ValueError(f"Duplicate component id in system: {component.id!r}")
+            seen_ids.add(component.id)
+        return self
+
 
 _S = TypeVar("_S", bound=SystemSchema)
 
