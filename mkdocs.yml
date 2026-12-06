@@ -12,7 +12,9 @@ nav:
     - 'Optimisation configuration & resolution modes': 'user-guide/optim-config.md'
     - 'Scenario builder': 'user-guide/scenario-builder.md'
     - 'Data converters': 'user-guide/converters.md'
-  - Developer guide: developer-guide.md
+  - 'Developer guide':
+    - 'Local development': 'developer-guide.md'
+    - 'AST resolution: from expressions to linopy': 'developer-guide/ast-resolution.md'
   - Changelog: CHANGELOG.md
 
 theme:
@@ -60,4 +62,8 @@ markdown_extensions:
   - pymdownx.details
   - pymdownx.inlinehilite
   - pymdownx.snippets
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format

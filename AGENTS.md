@@ -131,6 +131,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - [docs/getting-started.md](docs/getting-started.md) — Installation and first study walkthrough
 - [docs/user-guide.md](docs/user-guide.md) — Full user documentation
 - [docs/developer-guide.md](docs/developer-guide.md) — Contributor guide
+- [docs/developer-guide/ast-resolution.md](docs/developer-guide/ast-resolution.md) — How expression ASTs become linopy expressions, and their fast paths
 - [grammar/](grammar/) — ANTLR4 grammar source (`Expr.g4`)
 
 > **Full ecosystem developer guide:** the authoritative branching, versioning, CI/CD, and release process for all repositories (including GemsPy) lives in the GEMS Developer Guidelines, published at <https://gems-energy.readthedocs.io/en/latest/support/dev-guidelines/>. Fetch this page (e.g. via WebFetch) before any branching, versioning, or release work.
