@@ -238,7 +238,7 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         self, ctx: ExprParser.KeywordTermContext
     ) -> Tuple[Optional[str], Callable[[ExpressionNode], ExpressionNode]]:
         """Returns (set_id, apply) -- set_id is None for a time-denoting term."""
-        position = ctx.time_expr().accept(self)  # type: ignore
+        position = ctx.time_amount().accept(self)  # type: ignore
         if ctx.TIME() is not None:  # type: ignore
             return None, lambda expr: expr.eval(position)
         identifier: str = ctx.IDENTIFIER().getText()  # type: ignore
@@ -260,19 +260,19 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         `set`, `set + ...` or `set - ...` (with `set` a declared set) is a set
         shift; any other expression is an absolute time index.
         """
-        time_expr = ctx.time_expr()  # type: ignore
-        set_id = self._leading_set_id(time_expr)
+        time_amount = ctx.time_amount()  # type: ignore
+        set_id = self._leading_set_id(time_amount)
         if set_id is None:
-            eval_time = time_expr.accept(self)
+            eval_time = time_amount.accept(self)
             return None, lambda expr: expr.eval(eval_time)
 
-        terms = [term.accept(self) for term in time_expr.time_term()[1:]]
-        amount = _offset(time_expr.ops, terms)
+        terms = [term.accept(self) for term in time_amount.time_term()[1:]]
+        amount = _offset(time_amount.ops, terms)
         if _is_zero(amount):
             return set_id, lambda expr: expr.set_index(set_id)
         return set_id, lambda expr: expr.set_index(set_id, relative_shift=amount)
 
-    def _leading_set_id(self, ctx: ExprParser.Time_exprContext) -> Optional[str]:
+    def _leading_set_id(self, ctx: ExprParser.Time_amountContext) -> Optional[str]:
         """The set id if ctx starts with a bare declared set id, else None."""
         if ctx.neg is not None:  # type: ignore
             return None
@@ -296,7 +296,7 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         other expression is an absolute time index."""
         if ctx.shift() is not None:  # type: ignore
             return relative_time(ctx.shift().accept(self))  # type: ignore
-        return ctx.time_expr().accept(self)  # type: ignore
+        return ctx.time_amount().accept(self)  # type: ignore
 
     def visitAllTimeSum(self, ctx: ExprParser.AllTimeSumContext) -> ExpressionNode:
         shifted_expr = ctx.expr().accept(self)  # type: ignore
@@ -358,8 +358,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         terms = [term.accept(self) for term in ctx.terms]  # type: ignore
         return _offset(ctx.ops, terms)  # type: ignore
 
-    # Visit a parse tree produced by ExprParser#time_expr.
-    def visitTime_expr(self, ctx: ExprParser.Time_exprContext) -> ExpressionNode:
+    # Visit a parse tree produced by ExprParser#time_amount.
+    def visitTime_amount(self, ctx: ExprParser.Time_amountContext) -> ExpressionNode:
         terms = [term.accept(self) for term in ctx.time_term()]  # type: ignore
         first = -terms[0] if ctx.neg is not None else terms[0]  # type: ignore
         return _fold(first, ctx.ops, terms[1:])  # type: ignore
@@ -406,14 +406,14 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
                 f"Function {function_name} is not allowed in a time shift, time index "
                 "or time sum bound."
             )
-        args = [expr.accept(self) for expr in ctx.time_expr()]  # type: ignore
+        args = [expr.accept(self) for expr in ctx.time_amount()]  # type: ignore
         return _apply_function(function_name, args)
 
     # Visit a parse tree produced by ExprParser#timeParenthesis.
     def visitTimeParenthesis(
         self, ctx: ExprParser.TimeParenthesisContext
     ) -> ExpressionNode:
-        return ctx.time_expr().accept(self)  # type: ignore
+        return ctx.time_amount().accept(self)  # type: ignore
 
 
 def _is_zero(amount: ExpressionNode) -> bool:

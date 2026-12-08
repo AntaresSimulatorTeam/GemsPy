@@ -111,8 +111,8 @@ class ExprVisitor(ParseTreeVisitor):
     def visitShift(self, ctx: ExprParser.ShiftContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#time_expr.
-    def visitTime_expr(self, ctx: ExprParser.Time_exprContext):
+    # Visit a parse tree produced by ExprParser#time_amount.
+    def visitTime_amount(self, ctx: ExprParser.Time_amountContext):
         return self.visitChildren(ctx)
 
     # Visit a parse tree produced by ExprParser#time_term.

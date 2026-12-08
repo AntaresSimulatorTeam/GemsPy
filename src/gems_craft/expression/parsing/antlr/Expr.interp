@@ -56,7 +56,7 @@ indexTerm
 sum_bound
 atom
 shift
-time_expr
+time_amount
 time_term
 time_power
 time_factor
