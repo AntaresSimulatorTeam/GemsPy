@@ -538,7 +538,7 @@ def _and_mask(
 
 
 @dataclass(kw_only=True)
-class _TimeAmountEvaluator(VectorizedBuilderBase[xr.DataArray]):
+class _IndexAmountEvaluator(VectorizedBuilderBase[xr.DataArray]):
     """Evaluates time shifts, time indices and time sum bounds with the
     component data, as the builders do."""
 
@@ -572,9 +572,9 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
     positions: Optional[xr.DataArray] = None
 
     @property
-    def _evaluator(self) -> _TimeAmountEvaluator:
-        """Evaluates the time amounts (holds no cache: cheap to build)."""
-        return _TimeAmountEvaluator(
+    def _evaluator(self) -> _IndexAmountEvaluator:
+        """Evaluates the index amounts (holds no cache: cheap to build)."""
+        return _IndexAmountEvaluator(
             model_id=self.model_id,
             param_arrays=self.param_arrays,
             port_arrays={},

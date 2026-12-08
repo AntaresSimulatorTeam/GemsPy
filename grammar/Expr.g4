@@ -42,16 +42,16 @@ argList : expr (',' expr)* ;
 indexList : indexTerm (',' indexTerm)* ;
 
 indexTerm
-    : shift                                # timeShiftTerm
-    | (TIME | IDENTIFIER) EQ time_amount   # keywordTerm
-    | time_amount                          # bareTerm
+    : shift                                 # timeShiftTerm
+    | (TIME | IDENTIFIER) EQ index_amount   # keywordTerm
+    | index_amount                          # bareTerm
     ;
 
 // A time sum bound is either relative to the current time step ("t", "t + ...",
 // "t - ...") or an absolute time index (an expression without "t").
 sum_bound
     : shift
-    | time_amount
+    | index_amount
     ;
 
 atom
@@ -60,25 +60,25 @@ atom
     ;
 
 // A shift is "t" followed by additive terms: "t - d + 1" is t + (-d + 1).
-shift: TIME (ops+=('+' | '-') terms+=time_term)*;
+shift: TIME (ops+=('+' | '-') terms+=amount_term)*;
 
-// Arithmetic of time shifts, time indices and sum bounds: numbers, parameters,
-// scalar functions, + - * / ^ and parentheses. No variables, port fields, time
-// operators, sums or comparisons. Parameters must be time-independent (checked
-// when the model is created).
+// Arithmetic of the terms inside brackets (time shifts, time indices) and of
+// time sum bounds: numbers, parameters, scalar functions, + - * / ^ and
+// parentheses. No variables, port fields, time operators, sums or comparisons.
+// Parameters must be time-independent (checked when the model is created).
 // A unary minus only starts an expression: "-1", "t + (-1)", not "t + -1".
-time_amount: neg='-'? time_term (ops+=('+' | '-') terms+=time_term)*;
+index_amount: neg='-'? amount_term (ops+=('+' | '-') terms+=amount_term)*;
 
-time_term: time_power (ops+=('*' | '/') factors+=time_power)*;
+amount_term: amount_power (ops+=('*' | '/') factors+=amount_power)*;
 
 // Right-associative: "2^3^2" is 2^(3^2).
-time_power: time_factor ('^' time_power)?;
+amount_power: amount_factor ('^' amount_power)?;
 
-time_factor
-    : NUMBER                                             # timeNumber
-    | IDENTIFIER                                         # timeIdentifier
-    | IDENTIFIER '(' time_amount (',' time_amount)* ')'  # timeFunction
-    | '(' time_amount ')'                                # timeParenthesis
+amount_factor
+    : NUMBER                                               # amountNumber
+    | IDENTIFIER                                           # amountIdentifier
+    | IDENTIFIER '(' index_amount (',' index_amount)* ')'  # amountFunction
+    | '(' index_amount ')'                                 # amountParenthesis
     ;
 
 
