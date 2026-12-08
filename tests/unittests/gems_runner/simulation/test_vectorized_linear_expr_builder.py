@@ -804,7 +804,7 @@ def test_time_value_of_an_integer_constant(node: ExpressionNode) -> None:
     "node, message",
     [
         (literal(3.5), "must take integer values"),
-        (literal(-8) ** (literal(1) / 3), "has missing values"), # nan
+        (literal(-8) ** (literal(1) / 3), "has missing values"),  # nan
         (literal(0) ** -literal(1), "must take integer values"),  # inf
         (literal(10) ** 400, "must take integer values"),  # overflow: inf
         (literal(1) / literal(0), "cannot be evaluated"),

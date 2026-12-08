@@ -1624,10 +1624,10 @@ class ExprParser(Parser):
     RULE_sum_bound = 4
     RULE_atom = 5
     RULE_shift = 6
-    RULE_time_amount = 7
-    RULE_time_term = 8
-    RULE_time_power = 9
-    RULE_time_factor = 10
+    RULE_index_amount = 7
+    RULE_amount_term = 8
+    RULE_amount_power = 9
+    RULE_amount_factor = 10
 
     ruleNames = [
         "portFieldExpr",
@@ -1637,10 +1637,10 @@ class ExprParser(Parser):
         "sum_bound",
         "atom",
         "shift",
-        "time_amount",
-        "time_term",
-        "time_power",
-        "time_factor",
+        "index_amount",
+        "amount_term",
+        "amount_power",
+        "amount_factor",
     ]
 
     EOF = Token.EOF
@@ -1892,8 +1892,8 @@ class ExprParser(Parser):
         def expr(self):
             return self.getTypedRuleContext(ExprParser.ExprContext, 0)
 
-        def time_amount(self):
-            return self.getTypedRuleContext(ExprParser.Time_amountContext, 0)
+        def index_amount(self):
+            return self.getTypedRuleContext(ExprParser.Index_amountContext, 0)
 
         def accept(self, visitor: ParseTreeVisitor):
             if hasattr(visitor, "visitTimeIndexExpr"):
@@ -1999,8 +1999,8 @@ class ExprParser(Parser):
         def IDENTIFIER(self):
             return self.getToken(ExprParser.IDENTIFIER, 0)
 
-        def time_amount(self):
-            return self.getTypedRuleContext(ExprParser.Time_amountContext, 0)
+        def index_amount(self):
+            return self.getTypedRuleContext(ExprParser.Index_amountContext, 0)
 
         def accept(self, visitor: ParseTreeVisitor):
             if hasattr(visitor, "visitTimeIndex"):
@@ -2204,7 +2204,7 @@ class ExprParser(Parser):
                 self.state = 68
                 self.match(ExprParser.T__12)
                 self.state = 69
-                self.time_amount()
+                self.index_amount()
                 self.state = 70
                 self.match(ExprParser.T__13)
                 pass
@@ -2240,7 +2240,7 @@ class ExprParser(Parser):
                 self.state = 82
                 self.match(ExprParser.T__12)
                 self.state = 83
-                self.time_amount()
+                self.index_amount()
                 self.state = 84
                 self.match(ExprParser.T__13)
                 pass
@@ -2426,8 +2426,8 @@ class ExprParser(Parser):
         def shift(self):
             return self.getTypedRuleContext(ExprParser.ShiftContext, 0)
 
-        def time_amount(self):
-            return self.getTypedRuleContext(ExprParser.Time_amountContext, 0)
+        def index_amount(self):
+            return self.getTypedRuleContext(ExprParser.Index_amountContext, 0)
 
         def getRuleIndex(self):
             return ExprParser.RULE_sum_bound
@@ -2454,7 +2454,7 @@ class ExprParser(Parser):
             elif token in [3, 4, 15, 17]:
                 self.enterOuterAlt(localctx, 2)
                 self.state = 114
-                self.time_amount()
+                self.index_amount()
                 pass
             else:
                 raise NoViableAltException(self)
@@ -2559,17 +2559,17 @@ class ExprParser(Parser):
             self.ops = list()  # of Tokens
             self.s3 = None  # Token
             self._tset326 = None  # Token
-            self._time_term = None  # Time_termContext
-            self.terms = list()  # of Time_termContexts
+            self._amount_term = None  # Amount_termContext
+            self.terms = list()  # of Amount_termContexts
 
         def TIME(self):
             return self.getToken(ExprParser.TIME, 0)
 
-        def time_term(self, i: int = None):
+        def amount_term(self, i: int = None):
             if i is None:
-                return self.getTypedRuleContexts(ExprParser.Time_termContext)
+                return self.getTypedRuleContexts(ExprParser.Amount_termContext)
             else:
-                return self.getTypedRuleContext(ExprParser.Time_termContext, i)
+                return self.getTypedRuleContext(ExprParser.Amount_termContext, i)
 
         def getRuleIndex(self):
             return ExprParser.RULE_shift
@@ -2603,8 +2603,8 @@ class ExprParser(Parser):
                     self.consume()
                 localctx.ops.append(localctx._tset326)
                 self.state = 123
-                localctx._time_term = self.time_term()
-                localctx.terms.append(localctx._time_term)
+                localctx._amount_term = self.amount_term()
+                localctx.terms.append(localctx._amount_term)
                 self.state = 128
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
@@ -2617,7 +2617,7 @@ class ExprParser(Parser):
             self.exitRule()
         return localctx
 
-    class Time_amountContext(ParserRuleContext):
+    class Index_amountContext(ParserRuleContext):
         __slots__ = "parser"
 
         def __init__(
@@ -2630,28 +2630,28 @@ class ExprParser(Parser):
             self.ops = list()  # of Tokens
             self.s3 = None  # Token
             self._tset364 = None  # Token
-            self._time_term = None  # Time_termContext
-            self.terms = list()  # of Time_termContexts
+            self._amount_term = None  # Amount_termContext
+            self.terms = list()  # of Amount_termContexts
 
-        def time_term(self, i: int = None):
+        def amount_term(self, i: int = None):
             if i is None:
-                return self.getTypedRuleContexts(ExprParser.Time_termContext)
+                return self.getTypedRuleContexts(ExprParser.Amount_termContext)
             else:
-                return self.getTypedRuleContext(ExprParser.Time_termContext, i)
+                return self.getTypedRuleContext(ExprParser.Amount_termContext, i)
 
         def getRuleIndex(self):
-            return ExprParser.RULE_time_amount
+            return ExprParser.RULE_index_amount
 
         def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTime_amount"):
-                return visitor.visitTime_amount(self)
+            if hasattr(visitor, "visitIndex_amount"):
+                return visitor.visitIndex_amount(self)
             else:
                 return visitor.visitChildren(self)
 
-    def time_amount(self):
+    def index_amount(self):
 
-        localctx = ExprParser.Time_amountContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 14, self.RULE_time_amount)
+        localctx = ExprParser.Index_amountContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 14, self.RULE_index_amount)
         self._la = 0  # Token type
         try:
             self.enterOuterAlt(localctx, 1)
@@ -2663,7 +2663,7 @@ class ExprParser(Parser):
                 localctx.neg = self.match(ExprParser.T__2)
 
             self.state = 132
-            self.time_term()
+            self.amount_term()
             self.state = 137
             self._errHandler.sync(self)
             _la = self._input.LA(1)
@@ -2678,8 +2678,8 @@ class ExprParser(Parser):
                     self.consume()
                 localctx.ops.append(localctx._tset364)
                 self.state = 134
-                localctx._time_term = self.time_term()
-                localctx.terms.append(localctx._time_term)
+                localctx._amount_term = self.amount_term()
+                localctx.terms.append(localctx._amount_term)
                 self.state = 139
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
@@ -2692,7 +2692,7 @@ class ExprParser(Parser):
             self.exitRule()
         return localctx
 
-    class Time_termContext(ParserRuleContext):
+    class Amount_termContext(ParserRuleContext):
         __slots__ = "parser"
 
         def __init__(
@@ -2704,33 +2704,33 @@ class ExprParser(Parser):
             self.ops = list()  # of Tokens
             self.s6 = None  # Token
             self._tset387 = None  # Token
-            self._time_power = None  # Time_powerContext
-            self.factors = list()  # of Time_powerContexts
+            self._amount_power = None  # Amount_powerContext
+            self.factors = list()  # of Amount_powerContexts
 
-        def time_power(self, i: int = None):
+        def amount_power(self, i: int = None):
             if i is None:
-                return self.getTypedRuleContexts(ExprParser.Time_powerContext)
+                return self.getTypedRuleContexts(ExprParser.Amount_powerContext)
             else:
-                return self.getTypedRuleContext(ExprParser.Time_powerContext, i)
+                return self.getTypedRuleContext(ExprParser.Amount_powerContext, i)
 
         def getRuleIndex(self):
-            return ExprParser.RULE_time_term
+            return ExprParser.RULE_amount_term
 
         def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTime_term"):
-                return visitor.visitTime_term(self)
+            if hasattr(visitor, "visitAmount_term"):
+                return visitor.visitAmount_term(self)
             else:
                 return visitor.visitChildren(self)
 
-    def time_term(self):
+    def amount_term(self):
 
-        localctx = ExprParser.Time_termContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 16, self.RULE_time_term)
+        localctx = ExprParser.Amount_termContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 16, self.RULE_amount_term)
         self._la = 0  # Token type
         try:
             self.enterOuterAlt(localctx, 1)
             self.state = 140
-            self.time_power()
+            self.amount_power()
             self.state = 145
             self._errHandler.sync(self)
             _la = self._input.LA(1)
@@ -2745,8 +2745,8 @@ class ExprParser(Parser):
                     self.consume()
                 localctx.ops.append(localctx._tset387)
                 self.state = 142
-                localctx._time_power = self.time_power()
-                localctx.factors.append(localctx._time_power)
+                localctx._amount_power = self.amount_power()
+                localctx.factors.append(localctx._amount_power)
                 self.state = 147
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
@@ -2759,7 +2759,7 @@ class ExprParser(Parser):
             self.exitRule()
         return localctx
 
-    class Time_powerContext(ParserRuleContext):
+    class Amount_powerContext(ParserRuleContext):
         __slots__ = "parser"
 
         def __init__(
@@ -2768,30 +2768,30 @@ class ExprParser(Parser):
             super().__init__(parent, invokingState)
             self.parser = parser
 
-        def time_factor(self):
-            return self.getTypedRuleContext(ExprParser.Time_factorContext, 0)
+        def amount_factor(self):
+            return self.getTypedRuleContext(ExprParser.Amount_factorContext, 0)
 
-        def time_power(self):
-            return self.getTypedRuleContext(ExprParser.Time_powerContext, 0)
+        def amount_power(self):
+            return self.getTypedRuleContext(ExprParser.Amount_powerContext, 0)
 
         def getRuleIndex(self):
-            return ExprParser.RULE_time_power
+            return ExprParser.RULE_amount_power
 
         def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTime_power"):
-                return visitor.visitTime_power(self)
+            if hasattr(visitor, "visitAmount_power"):
+                return visitor.visitAmount_power(self)
             else:
                 return visitor.visitChildren(self)
 
-    def time_power(self):
+    def amount_power(self):
 
-        localctx = ExprParser.Time_powerContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 18, self.RULE_time_power)
+        localctx = ExprParser.Amount_powerContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 18, self.RULE_amount_power)
         self._la = 0  # Token type
         try:
             self.enterOuterAlt(localctx, 1)
             self.state = 148
-            self.time_factor()
+            self.amount_factor()
             self.state = 151
             self._errHandler.sync(self)
             _la = self._input.LA(1)
@@ -2799,7 +2799,7 @@ class ExprParser(Parser):
                 self.state = 149
                 self.match(ExprParser.T__1)
                 self.state = 150
-                self.time_power()
+                self.amount_power()
 
         except RecognitionException as re:
             localctx.exception = re
@@ -2809,7 +2809,7 @@ class ExprParser(Parser):
             self.exitRule()
         return localctx
 
-    class Time_factorContext(ParserRuleContext):
+    class Amount_factorContext(ParserRuleContext):
         __slots__ = "parser"
 
         def __init__(
@@ -2819,50 +2819,16 @@ class ExprParser(Parser):
             self.parser = parser
 
         def getRuleIndex(self):
-            return ExprParser.RULE_time_factor
+            return ExprParser.RULE_amount_factor
 
         def copyFrom(self, ctx: ParserRuleContext):
             super().copyFrom(ctx)
 
-    class TimeParenthesisContext(Time_factorContext):
+    class AmountNumberContext(Amount_factorContext):
 
         def __init__(
             self, parser, ctx: ParserRuleContext
-        ):  # actually a ExprParser.Time_factorContext
-            super().__init__(parser)
-            self.copyFrom(ctx)
-
-        def time_amount(self):
-            return self.getTypedRuleContext(ExprParser.Time_amountContext, 0)
-
-        def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTimeParenthesis"):
-                return visitor.visitTimeParenthesis(self)
-            else:
-                return visitor.visitChildren(self)
-
-    class TimeIdentifierContext(Time_factorContext):
-
-        def __init__(
-            self, parser, ctx: ParserRuleContext
-        ):  # actually a ExprParser.Time_factorContext
-            super().__init__(parser)
-            self.copyFrom(ctx)
-
-        def IDENTIFIER(self):
-            return self.getToken(ExprParser.IDENTIFIER, 0)
-
-        def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTimeIdentifier"):
-                return visitor.visitTimeIdentifier(self)
-            else:
-                return visitor.visitChildren(self)
-
-    class TimeNumberContext(Time_factorContext):
-
-        def __init__(
-            self, parser, ctx: ParserRuleContext
-        ):  # actually a ExprParser.Time_factorContext
+        ):  # actually a ExprParser.Amount_factorContext
             super().__init__(parser)
             self.copyFrom(ctx)
 
@@ -2870,66 +2836,100 @@ class ExprParser(Parser):
             return self.getToken(ExprParser.NUMBER, 0)
 
         def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTimeNumber"):
-                return visitor.visitTimeNumber(self)
+            if hasattr(visitor, "visitAmountNumber"):
+                return visitor.visitAmountNumber(self)
             else:
                 return visitor.visitChildren(self)
 
-    class TimeFunctionContext(Time_factorContext):
+    class AmountParenthesisContext(Amount_factorContext):
 
         def __init__(
             self, parser, ctx: ParserRuleContext
-        ):  # actually a ExprParser.Time_factorContext
+        ):  # actually a ExprParser.Amount_factorContext
+            super().__init__(parser)
+            self.copyFrom(ctx)
+
+        def index_amount(self):
+            return self.getTypedRuleContext(ExprParser.Index_amountContext, 0)
+
+        def accept(self, visitor: ParseTreeVisitor):
+            if hasattr(visitor, "visitAmountParenthesis"):
+                return visitor.visitAmountParenthesis(self)
+            else:
+                return visitor.visitChildren(self)
+
+    class AmountFunctionContext(Amount_factorContext):
+
+        def __init__(
+            self, parser, ctx: ParserRuleContext
+        ):  # actually a ExprParser.Amount_factorContext
             super().__init__(parser)
             self.copyFrom(ctx)
 
         def IDENTIFIER(self):
             return self.getToken(ExprParser.IDENTIFIER, 0)
 
-        def time_amount(self, i: int = None):
+        def index_amount(self, i: int = None):
             if i is None:
-                return self.getTypedRuleContexts(ExprParser.Time_amountContext)
+                return self.getTypedRuleContexts(ExprParser.Index_amountContext)
             else:
-                return self.getTypedRuleContext(ExprParser.Time_amountContext, i)
+                return self.getTypedRuleContext(ExprParser.Index_amountContext, i)
 
         def accept(self, visitor: ParseTreeVisitor):
-            if hasattr(visitor, "visitTimeFunction"):
-                return visitor.visitTimeFunction(self)
+            if hasattr(visitor, "visitAmountFunction"):
+                return visitor.visitAmountFunction(self)
             else:
                 return visitor.visitChildren(self)
 
-    def time_factor(self):
+    class AmountIdentifierContext(Amount_factorContext):
 
-        localctx = ExprParser.Time_factorContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 20, self.RULE_time_factor)
+        def __init__(
+            self, parser, ctx: ParserRuleContext
+        ):  # actually a ExprParser.Amount_factorContext
+            super().__init__(parser)
+            self.copyFrom(ctx)
+
+        def IDENTIFIER(self):
+            return self.getToken(ExprParser.IDENTIFIER, 0)
+
+        def accept(self, visitor: ParseTreeVisitor):
+            if hasattr(visitor, "visitAmountIdentifier"):
+                return visitor.visitAmountIdentifier(self)
+            else:
+                return visitor.visitChildren(self)
+
+    def amount_factor(self):
+
+        localctx = ExprParser.Amount_factorContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 20, self.RULE_amount_factor)
         self._la = 0  # Token type
         try:
             self.state = 171
             self._errHandler.sync(self)
             la_ = self._interp.adaptivePredict(self._input, 13, self._ctx)
             if la_ == 1:
-                localctx = ExprParser.TimeNumberContext(self, localctx)
+                localctx = ExprParser.AmountNumberContext(self, localctx)
                 self.enterOuterAlt(localctx, 1)
                 self.state = 153
                 self.match(ExprParser.NUMBER)
                 pass
 
             elif la_ == 2:
-                localctx = ExprParser.TimeIdentifierContext(self, localctx)
+                localctx = ExprParser.AmountIdentifierContext(self, localctx)
                 self.enterOuterAlt(localctx, 2)
                 self.state = 154
                 self.match(ExprParser.IDENTIFIER)
                 pass
 
             elif la_ == 3:
-                localctx = ExprParser.TimeFunctionContext(self, localctx)
+                localctx = ExprParser.AmountFunctionContext(self, localctx)
                 self.enterOuterAlt(localctx, 3)
                 self.state = 155
                 self.match(ExprParser.IDENTIFIER)
                 self.state = 156
                 self.match(ExprParser.T__3)
                 self.state = 157
-                self.time_amount()
+                self.index_amount()
                 self.state = 162
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
@@ -2937,7 +2937,7 @@ class ExprParser(Parser):
                     self.state = 158
                     self.match(ExprParser.T__11)
                     self.state = 159
-                    self.time_amount()
+                    self.index_amount()
                     self.state = 164
                     self._errHandler.sync(self)
                     _la = self._input.LA(1)
@@ -2947,12 +2947,12 @@ class ExprParser(Parser):
                 pass
 
             elif la_ == 4:
-                localctx = ExprParser.TimeParenthesisContext(self, localctx)
+                localctx = ExprParser.AmountParenthesisContext(self, localctx)
                 self.enterOuterAlt(localctx, 4)
                 self.state = 167
                 self.match(ExprParser.T__3)
                 self.state = 168
-                self.time_amount()
+                self.index_amount()
                 self.state = 169
                 self.match(ExprParser.T__4)
                 pass
