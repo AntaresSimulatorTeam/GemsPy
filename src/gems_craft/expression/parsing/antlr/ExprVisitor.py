@@ -83,16 +83,16 @@ class ExprVisitor(ParseTreeVisitor):
     def visitIndexList(self, ctx: ExprParser.IndexListContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeShiftTerm.
-    def visitTimeShiftTerm(self, ctx: ExprParser.TimeShiftTermContext):
+    # Visit a parse tree produced by ExprParser#timeShiftEntry.
+    def visitTimeShiftEntry(self, ctx: ExprParser.TimeShiftEntryContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#keywordTerm.
-    def visitKeywordTerm(self, ctx: ExprParser.KeywordTermContext):
+    # Visit a parse tree produced by ExprParser#keywordEntry.
+    def visitKeywordEntry(self, ctx: ExprParser.KeywordEntryContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#bareTerm.
-    def visitBareTerm(self, ctx: ExprParser.BareTermContext):
+    # Visit a parse tree produced by ExprParser#bareEntry.
+    def visitBareEntry(self, ctx: ExprParser.BareEntryContext):
         return self.visitChildren(ctx)
 
     # Visit a parse tree produced by ExprParser#sum_bound.

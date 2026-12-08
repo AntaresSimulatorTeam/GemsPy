@@ -75,6 +75,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
     """
 
     identifiers: ModelIdentifiers
+    # Sets summed over by the enclosing sum_over() calls.
+    _summed_sets: Set[str] = field(default_factory=set)
 
     # Visit a parse tree produced by ExprParser#portFieldExpr.
     def visitPortFieldExpr(
@@ -185,36 +187,48 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
             raise ValueError(
                 f"'{set_id}' is not a declared set; sum_over() requires a declared set id."
             )
-        operand = ctx.expr().accept(self)  # type: ignore
+        if set_id in self._summed_sets:
+            raise ValueError(
+                f"sum_over({set_id}, ...) cannot be nested in a sum_over() "
+                f"over the same set '{set_id}'."
+            )
+        self._summed_sets.add(set_id)
+        try:
+            operand = ctx.expr().accept(self)  # type: ignore
+        finally:
+            self._summed_sets.remove(set_id)
         return operand.sum_over(set_id)
 
     def _apply_index_list(
         self, base: ExpressionNode, index_list_ctx: "ExprParser.IndexListContext"
     ) -> ExpressionNode:
         """
-        Applies every term of an index list to `base`, in a canonical order
-        (the time term first, then set terms sorted by set id), so that term
+        Applies every entry of an index list to `base`, in a canonical order
+        (the time entry first, then set entries sorted by set id), so that entry
         order within one bracket does not matter: `X[fuel=3, 2]` == `X[2, fuel=3]`.
         Separate brackets are applied as written: `(X[fuel])[t+1]` != `X[t+1, fuel]`.
         """
         time_applier: Optional[Callable[[ExpressionNode], ExpressionNode]] = None
-        amount_term_text = ""
+        time_entry_text = ""
         set_appliers: Dict[str, Callable[[ExpressionNode], ExpressionNode]] = {}
 
-        for term_ctx in index_list_ctx.indexTerm():  # type: ignore
-            set_id, apply = term_ctx.accept(self)  # type: ignore
+        for entry_ctx in index_list_ctx.indexEntry():  # type: ignore
+            set_id, apply = entry_ctx.accept(self)  # type: ignore
             if set_id is None:
                 if time_applier is not None:
                     raise ValueError(
-                        "An index list cannot contain more than one term denoting "
-                        f"the time dimension: got '{amount_term_text}' and "
-                        f"'{term_ctx.getText()}' in '[{index_list_ctx.getText()}]'."
+                        "An index list cannot contain more than one entry denoting "
+                        f"the time dimension: got '{time_entry_text}' and "
+                        f"'{entry_ctx.getText()}' in '[{index_list_ctx.getText()}]'."
                     )
                 time_applier = apply
-                amount_term_text = term_ctx.getText()
+                time_entry_text = entry_ctx.getText()
             else:
                 if set_id in set_appliers:
-                    raise ValueError(f"Set '{set_id}' is indexed more than once.")
+                    raise ValueError(
+                        f"Set '{set_id}' is indexed more than once in "
+                        f"'[{index_list_ctx.getText()}]'."
+                    )
                 set_appliers[set_id] = apply
 
         result = base
@@ -224,20 +238,20 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
             result = set_appliers[set_id](result)
         return result
 
-    # Visit a parse tree produced by ExprParser#timeShiftTerm.
-    def visitTimeShiftTerm(
-        self, ctx: ExprParser.TimeShiftTermContext
+    # Visit a parse tree produced by ExprParser#timeShiftEntry.
+    def visitTimeShiftEntry(
+        self, ctx: ExprParser.TimeShiftEntryContext
     ) -> Tuple[Optional[str], Callable[[ExpressionNode], ExpressionNode]]:
-        """Returns (set_id, apply) -- set_id is None for a time-denoting term."""
+        """Returns (set_id, apply) -- set_id is None for a time-denoting entry."""
         amount = ctx.shift().accept(self)  # type: ignore
         # x[t] is kept as a zero shift: x must depend on time.
         return None, lambda expr: expr.shift(amount)
 
-    # Visit a parse tree produced by ExprParser#keywordTerm.
-    def visitKeywordTerm(
-        self, ctx: ExprParser.KeywordTermContext
+    # Visit a parse tree produced by ExprParser#keywordEntry.
+    def visitKeywordEntry(
+        self, ctx: ExprParser.KeywordEntryContext
     ) -> Tuple[Optional[str], Callable[[ExpressionNode], ExpressionNode]]:
-        """Returns (set_id, apply) -- set_id is None for a time-denoting term."""
+        """Returns (set_id, apply) -- set_id is None for a time-denoting entry."""
         position = ctx.index_amount().accept(self)  # type: ignore
         if ctx.TIME() is not None:  # type: ignore
             return None, lambda expr: expr.eval(position)
@@ -251,11 +265,11 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
             f"index form ('{identifier}=...') is only valid for those."
         )
 
-    # Visit a parse tree produced by ExprParser#bareTerm.
-    def visitBareTerm(
-        self, ctx: ExprParser.BareTermContext
+    # Visit a parse tree produced by ExprParser#bareEntry.
+    def visitBareEntry(
+        self, ctx: ExprParser.BareEntryContext
     ) -> Tuple[Optional[str], Callable[[ExpressionNode], ExpressionNode]]:
-        """Returns (set_id, apply) -- set_id is None for a time-denoting term.
+        """Returns (set_id, apply) -- set_id is None for a time-denoting entry.
 
         `set`, `set + ...` or `set - ...` (with `set` a declared set) is a set
         shift; any other expression is an absolute time index.
@@ -390,8 +404,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
     def _convert_amount_identifier(self, identifier: str) -> ExpressionNode:
         if self.identifiers.is_variable(identifier):
             raise ValueError(
-                f"Variable '{identifier}' is not allowed in a time shift, time index "
-                "or time sum bound: only parameters and literals are."
+                f"Variable '{identifier}' is not allowed in an index [...] or a time "
+                "sum bound: only parameters and literals are."
             )
         return self._convert_identifier(identifier)
 
@@ -405,8 +419,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
             and function_name not in _N_ARY_FUNCTIONS
         ):
             raise ValueError(
-                f"Function {function_name} is not allowed in a time shift, time index "
-                "or time sum bound."
+                f"Function '{function_name}' is not allowed in an index [...] or a "
+                "time sum bound."
             )
         args = [expr.accept(self) for expr in ctx.index_amount()]  # type: ignore
         return _apply_function(function_name, args)

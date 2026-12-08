@@ -134,13 +134,14 @@ def test_dual_reduced_cost_indexing() -> None:
 @pytest.mark.parametrize(
     "expr, expected",
     [
+        (var("x").set_index("fuel"), IndexingStructure(True, False)),
         (
             var("x").set_index("fuel", position=param("p")),
-            IndexingStructure(False, True),
+            IndexingStructure(True, True),
         ),
         (
             var("x").set_index("fuel", relative_shift=param("p")),
-            IndexingStructure(False, True),
+            IndexingStructure(True, True),
         ),
         (param("p").set_index("fuel"), IndexingStructure(False, True)),
         (param("p").sum_over("fuel"), IndexingStructure(False, True)),
@@ -154,7 +155,7 @@ def test_set_index_sum_over_indexing(
             return IndexingStructure(False, True)
 
         def get_variable_structure(self, name: str) -> IndexingStructure:
-            return IndexingStructure(False, False)
+            return IndexingStructure(True, False)
 
     assert compute_indexation(expr, ScenarioParameterProvider()) == expected
 

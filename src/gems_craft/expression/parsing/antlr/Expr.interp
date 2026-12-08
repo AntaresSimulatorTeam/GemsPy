@@ -52,7 +52,7 @@ fullexpr
 expr
 argList
 indexList
-indexTerm
+indexEntry
 sum_bound
 atom
 shift

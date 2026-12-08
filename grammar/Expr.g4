@@ -36,15 +36,15 @@ expr
 
 argList : expr (',' expr)* ;
 
-// Comma-separated index terms, in any order. Whether a bareTerm is a set shift
+// Comma-separated index entries, in any order. Whether a bareEntry is a set shift
 // (`X[fuel + 1]`) or a time index (`X[p + 1]`) is decided by
-// ExpressionNodeBuilderVisitor, which also checks the term combinations.
-indexList : indexTerm (',' indexTerm)* ;
+// ExpressionNodeBuilderVisitor, which also checks the entry combinations.
+indexList : indexEntry (',' indexEntry)* ;
 
-indexTerm
-    : shift                                 # timeShiftTerm
-    | (TIME | IDENTIFIER) EQ index_amount   # keywordTerm
-    | index_amount                          # bareTerm
+indexEntry
+    : shift                                # timeShiftEntry
+    | (TIME | IDENTIFIER) EQ index_amount  # keywordEntry
+    | index_amount                         # bareEntry
     ;
 
 // A time sum bound is either relative to the current time step ("t", "t + ...",
@@ -62,10 +62,11 @@ atom
 // A shift is "t" followed by additive terms: "t - d + 1" is t + (-d + 1).
 shift: TIME (ops+=('+' | '-') terms+=amount_term)*;
 
-// Arithmetic of the terms inside brackets (time shifts, time indices) and of
-// time sum bounds: numbers, parameters, scalar functions, + - * / ^ and
-// parentheses. No variables, port fields, time operators, sums or comparisons.
-// Parameters must be time-independent (checked when the model is created).
+// Arithmetic of the terms inside brackets (time shifts, time indices, set
+// positions "x[fuel=p]", set shifts "x[fuel+p]") and of time sum bounds:
+// numbers, parameters, scalar functions, + - * / ^ and parentheses. No
+// variables, port fields, time operators, sums or comparisons. Parameters must
+// be time-independent (checked when the model is created).
 // A unary minus only starts an expression: "-1", "t + (-1)", not "t + -1".
 index_amount: neg='-'? amount_term (ops+=('+' | '-') terms+=amount_term)*;
 
