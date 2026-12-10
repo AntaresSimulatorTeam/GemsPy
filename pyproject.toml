@@ -113,7 +113,7 @@ disallow_untyped_defs = true
 disallow_untyped_calls = true
 
 [[tool.mypy.overrides]]
-module = ["anytree.*", "linopy.*", "xarray.*", "antlr4.*", "pytest.*", "pydantic.*"]
+module = ["anytree.*", "linopy.*", "xarray.*", "antlr4.*", "pytest.*", "pydantic.*", "highspy.*", "scipy.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
