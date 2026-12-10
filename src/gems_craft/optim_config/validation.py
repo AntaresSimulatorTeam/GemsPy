@@ -44,6 +44,10 @@ _MASTER_LOCS: Set[ElementLocation] = {
     ElementLocation.MASTER,
     ElementLocation.MASTER_AND_SUBPROBLEMS,
 }
+_SUBPROBLEM_LOCS: Set[ElementLocation] = {
+    ElementLocation.SUBPROBLEMS,
+    ElementLocation.MASTER_AND_SUBPROBLEMS,
+}
 
 _HEURISTIC_ELEMENT_TIME_DEPENDENCE: Dict[str, Optional[bool]] = {
     # True: must vary per timestep. False: must be a single constant value for the whole
@@ -121,24 +125,102 @@ def _check_id_existence(
             )
 
 
-def _check_master_variables_not_time_dependent(
-    decomposition: ModelDecompositionConfig,
-    model: "Model",
-    model_config_id: str,
+def _model_decomposition(
+    config: OptimConfig, model_id: str
+) -> Optional[ModelDecompositionConfig]:
+    """Decomposition given for *model_id*, if any."""
+    return next(
+        (
+            mc.model_decomposition
+            for mc in config.models
+            if mc.id == model_id and mc.model_decomposition is not None
+        ),
+        None,
+    )
+
+
+def _variable_locations(
+    config: OptimConfig, model_id: str
+) -> Dict[str, ElementLocation]:
+    """Explicit variable locations of *model_id*; unlisted variables are in subproblems."""
+    decomposition = _model_decomposition(config, model_id)
+    if decomposition is None:
+        return {}
+    return {v.id: v.location for v in decomposition.variables}
+
+
+def _has_subproblem_element(config: OptimConfig, model: "Model") -> bool:
+    """Whether any variable, constraint or objective contribution of *model* is in
+    subproblems or in master-and-subproblems."""
+    decomposition = _model_decomposition(config, model.id)
+    if decomposition is None:
+        return True
+    var_locs = {v.id: v.location for v in decomposition.variables}
+    cons_locs = {c.id: c.location for c in decomposition.constraints}
+    obj_locs = {o.id: o.location for o in decomposition.objective_contributions}
+    return any(
+        locations.get(element_id, ElementLocation.SUBPROBLEMS) in _SUBPROBLEM_LOCS
+        for locations, element_ids in (
+            (var_locs, list(model.variables)),
+            (cons_locs, [*model.constraints, *model.binding_constraints]),
+            (obj_locs, list(model.objective_contributions or {})),
+        )
+        for element_id in element_ids
+    )
+
+
+def _check_split_by(
+    config: OptimConfig,
+    system: "System",
     errors: List[str],
 ) -> None:
-    """Variables assigned to master or master-and-subproblems must not depend on time."""
-    for variable_config in decomposition.variables:
-        if (
-            variable_config.location in _MASTER_LOCS
-            and variable_config.id in model.variables
+    """Each 'split-by' set is global; each 'split-by' property is set on every
+    component that has an element in subproblems or master-and-subproblems."""
+    for axis in config.resolution.split_by:
+        if axis.set_id is not None and axis.set_id not in system.global_sets:
+            errors.append(f"split-by: '{axis.set_id}' is not a global set")
+    properties = [a.property_id for a in config.resolution.split_by if a.property_id]
+    if not properties:
+        return
+    for comp in system.all_components:
+        if not _has_subproblem_element(config, comp.model):
+            continue
+        for prop in properties:
+            if prop not in comp.properties:
+                errors.append(f"component '{comp.id}' has no property '{prop}'")
+
+
+def _check_subproblem_variables_split(
+    config: OptimConfig,
+    model: "Model",
+    errors: List[str],
+) -> None:
+    """A variable in subproblems depends on every split axis: scenario, time when
+    'block-length' is set, and each 'split-by' set. Otherwise it would belong to
+    no single subproblem."""
+    resolution = config.resolution
+    split_sets = [a.set_id for a in resolution.split_by if a.set_id is not None]
+    locations = _variable_locations(config, model.id)
+    for var_name, variable in model.variables.items():
+        if locations.get(var_name, ElementLocation.SUBPROBLEMS) != (
+            ElementLocation.SUBPROBLEMS
         ):
-            if model.variables[variable_config.id].structure.time:
-                errors.append(
-                    f"Variable '{variable_config.id}' in model '{model_config_id}' is time-dependent "
-                    f"but is assigned to '{variable_config.location.value}'; "
-                    "master variables must not depend on time"
-                )
+            continue
+        structure = variable.structure
+        missing = [
+            axis
+            for axis, present in (
+                ("scenario", structure.scenario),
+                ("time", structure.time or resolution.block_length is None),
+                *((f"set '{s}'", s in structure.sets) for s in split_sets),
+            )
+            if not present
+        ]
+        for axis in missing:
+            errors.append(
+                f"Variable '{var_name}' of model '{model.id}' does not depend on "
+                f"{axis}: place it in master or master-and-subproblems"
+            )
 
 
 def _check_master_constraints_use_master_variables(
@@ -280,33 +362,20 @@ def _check_no_integer_variables_in_subproblems(
     """Check that no integer or binary variable is assigned to Benders subproblems."""
     from gems_craft.model.common import ValueType
 
-    subproblem_locs = {
-        ElementLocation.SUBPROBLEMS,
-        ElementLocation.MASTER_AND_SUBPROBLEMS,
-    }
-
     model_components: Dict[str, List[Component]] = {}
     for c in system.all_components:
         model_components.setdefault(c.model.id, []).append(c)
 
-    explicit_locs_by_model: Dict[str, Dict[str, ElementLocation]] = {}
-    for model_config in config.models:
-        if model_config.model_decomposition is not None:
-            explicit_locs_by_model[model_config.id] = {
-                variable_config.id: variable_config.location
-                for variable_config in model_config.model_decomposition.variables
-            }
-
     for model_id, comps in model_components.items():
         if any(c.integer_strategy.id == IntegerStrategyId.EXACT for c in comps):
             model = comps[0].model
-            explicit_locs = explicit_locs_by_model.get(model_id, {})
+            explicit_locs = _variable_locations(config, model_id)
 
             for var_name, var in model.variables.items():
                 if var.data_type in (ValueType.INTEGER, ValueType.BINARY):
                     if (
                         explicit_locs.get(var_name, ElementLocation.SUBPROBLEMS)
-                        in subproblem_locs
+                        in _SUBPROBLEM_LOCS
                     ):
                         errors.append(
                             f"Integer variable '{var_name}' of model '{model_id}' "
@@ -325,7 +394,8 @@ def validate_optim_config(
     Performs the following checks:
 
     - Every model ID referenced in ``config.models`` exists in the system.
-    - Master variables are time-independent.
+    - In Benders mode, 'split-by' axes exist, and every subproblem variable
+      depends on every split axis.
     - Master constraints and objective contributions only reference variables
       assigned to ``master`` or ``master-and-subproblems``.
     - Heuristic inputs/outputs reference existing model parameters/variables with the
@@ -357,9 +427,6 @@ def validate_optim_config(
             if model_config.model_decomposition is not None:
                 decomposition = model_config.model_decomposition
                 _check_id_existence(decomposition, model, model_config.id, errors)
-                _check_master_variables_not_time_dependent(
-                    decomposition, model, model_config.id, errors
-                )
                 _check_master_constraints_use_master_variables(
                     decomposition, model, model_config.id, errors
                 )
@@ -381,6 +448,9 @@ def validate_optim_config(
     if config.resolution.mode == ResolutionMode.BENDERS_DECOMPOSITION:
         _check_no_heuristic_with_benders(system, errors)
         _check_no_integer_variables_in_subproblems(config, system, errors)
+        _check_split_by(config, system, errors)
+        for model in models_in_system.values():
+            _check_subproblem_variables_split(config, model, errors)
 
     if errors:
         raise ValueError(
