@@ -12,9 +12,12 @@ All notable changes to GemsPy are documented here.
 ### Changed
 - Xpress now receives the problem in memory through linopy's direct API, like
   HiGHS and Gurobi, instead of through an LP file.
+- **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
+  pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
+  Code catching `ValidationError` from it must catch `ValueError` instead.
 
 ### Fixed
-- **Sequential mode blocks** (#345) - The `sequential-subproblems` loop decided
+- **Sequential mode blocks** (#345) - the `sequential-subproblems` loop decided
   from each block's start whether to go on, which caused three bugs. Studies
   outside these three cases give the same results.
   - **The last timestep is solved.** With `block-overlap: 0` and
@@ -34,6 +37,14 @@ All notable changes to GemsPy are documented here.
     timestep now reads the previous block's values, identical for
     time-dependent variables when the whole overlap is pinned
     (`carry-over-length` omitted or equal to `block-overlap`).
+- **Unknown root keys rejected** - `parse_yaml_system` and `parse_yaml_library`
+  now reject a key placed at the root of the file instead of under `system:` or
+  `library:` (e.g. `connections` or `area-connections` at the wrong indentation
+  level); such a key was silently ignored, so a study could run with its
+  components disconnected. A file without the `system:` or `library:` key now
+  raises a `ValueError` instead of a `KeyError`. Errors name the file that was
+  read and give locations from the root of the file (e.g.
+  `system.components.0.bogus`).
 
 ## [0.4.0] - 2026-11-20
 
