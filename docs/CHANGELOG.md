@@ -4,19 +4,47 @@ All notable changes to GemsPy are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Taxonomy display priority** - taxonomy parameters and properties accept an
+  optional `display-priority`: `high` or `normal` (default), a UI-only hint on
+  which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
+  (`DisplayPriority` enum).
 ### Changed
+- Xpress now receives the problem in memory through linopy's direct API, like
+  HiGHS and Gurobi, instead of through an LP file.
 - **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
 
 ### Fixed
-- `parse_yaml_system` and `parse_yaml_library` now reject a key placed at the
-  root of the file instead of under `system:` or `library:` (e.g.
-  `connections` or `area-connections` at the wrong indentation level); such
-  a key was silently ignored, so a study could run with its components
-  disconnected. A file without the `system:` or `library:` key now raises a
-  `ValueError` instead of a `KeyError`. Errors name the file that was read and
-  give locations from the root of the file (e.g. `system.components.0.bogus`).
+- **Sequential mode blocks** (#345) - the `sequential-subproblems` loop decided
+  from each block's start whether to go on, which caused three bugs. Studies
+  outside these three cases give the same results.
+  - **The last timestep is solved.** With `block-overlap: 0` and
+    `last-time-step - first-time-step` a multiple of `block-length`, the last
+    timestep was missing from the output, with no error. It is now solved in a
+    block of its own; the other blocks are unchanged.
+  - **A time scope of a single timestep runs** in sequential mode, as one
+    block, instead of raising `ValueError`.
+  - **No block lies inside the previous one.** With `block-overlap > 0`,
+    blocks starting after the first block that reaches `last-time-step` were
+    solved too, though they only re-solved its timesteps (e.g. `[9..11]` after
+    `[6..11]` for `0..11`, `block-length: 6`, `block-overlap: 3`; over a full
+    year `0..8759`, one extra block for `48`/`12`, `48`/`24` or `24`/`12`).
+    They are no longer solved, so their rows, including their
+    `objective-value`, disappear from the output; the values of the other
+    blocks do not change. Tooling that reads the latest block for each
+    timestep now reads the previous block's values, identical for
+    time-dependent variables when the whole overlap is pinned
+    (`carry-over-length` omitted or equal to `block-overlap`).
+- **Unknown root keys rejected** - `parse_yaml_system` and `parse_yaml_library`
+  now reject a key placed at the root of the file instead of under `system:` or
+  `library:` (e.g. `connections` or `area-connections` at the wrong indentation
+  level); such a key was silently ignored, so a study could run with its
+  components disconnected. A file without the `system:` or `library:` key now
+  raises a `ValueError` instead of a `KeyError`. Errors name the file that was
+  read and give locations from the root of the file (e.g.
+  `system.components.0.bogus`).
 
 ## [0.4.0] - 2026-11-20
 
@@ -45,6 +73,10 @@ changes, marked **Breaking** below.
   must now set `type`; it no longer defaults to `parameter`.
 - **Breaking** - `ExpressionVisitor.power` is abstract: a custom visitor must
   implement it to be instantiated.
+- Faster problem build on large systems: a port field summed from connected
+  components no longer builds a dense (components x connected components)
+  matrix. YAML files (systems, libraries, taxonomy, optim-config) are read
+  with libyaml when it is available.
 
 ### Deprecated
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.

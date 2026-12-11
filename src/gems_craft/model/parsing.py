@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import List, Optional
 
 from pydantic import ConfigDict, Field, ValidationError
-from yaml import safe_dump, safe_load
+from yaml import safe_dump
 
-from gems_craft.utils import ModifiedBaseModel
+from gems_craft.utils import ModifiedBaseModel, load_yaml
 
 
 class ParameterSchema(ModifiedBaseModel):
@@ -138,6 +138,7 @@ class LibraryFileSchema(ModifiedBaseModel):
 
 
 def parse_yaml_library(input: typing.TextIO) -> LibrarySchema:
+    tree = load_yaml(input)
     try:
         return LibraryFileSchema.model_validate(safe_load(input)).library
     except ValidationError as e:
