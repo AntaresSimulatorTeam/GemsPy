@@ -73,7 +73,7 @@ import pytest
 from gems_craft.optim_config.parsing import load_optim_config
 from gems_craft.study.folder import load_study
 from gems_craft.study.parsing import OutputFormat
-from gems_runner.simulation import TimeBlock, build_decomposed_problems
+from gems_runner.simulation import TimeBlock, build_problem
 from gems_runner.simulation.simulation_table import SimulationTableBuilder
 
 STUDIES_DIR = Path(__file__).parent / "studies"
@@ -103,15 +103,13 @@ def test_out_of_bounds_processing(study_id: str, expected_objective: float) -> N
     time_block = TimeBlock(1, [0, 1, 2])
     scenarios = [0]
 
-    decomposed = build_decomposed_problems(study, time_block, scenarios, optim_config)
-    decomposed.subproblem.solve(solver_name="highs")
+    problem = build_problem(study, time_block, scenarios, optim_config)
+    problem.solve(solver_name="highs")
 
     passed = False
     try:
-        assert decomposed.subproblem.termination_condition == "optimal"
-        assert decomposed.subproblem.objective_value == pytest.approx(
-            expected_objective
-        )
+        assert problem.termination_condition == "optimal"
+        assert problem.objective_value == pytest.approx(expected_objective)
         passed = True
     finally:
         if not passed:
@@ -120,14 +118,10 @@ def test_out_of_bounds_processing(study_id: str, expected_objective: float) -> N
             study_path = STUDIES_DIR / study_id
             output_dir = study_path / "output"
             output_dir.mkdir(parents=True, exist_ok=True)
-            decomposed.subproblem.export_lp(
-                output_dir / f"{study_path.stem}_{timestamp}.lp"
-            )
-            decomposed.subproblem.export_lp(
-                output_dir / f"{study_path.stem}_{timestamp}.mps"
-            )
+            problem.export_lp(output_dir / f"{study_path.stem}_{timestamp}.lp")
+            problem.export_lp(output_dir / f"{study_path.stem}_{timestamp}.mps")
             builder = SimulationTableBuilder(simulation_id=study_path.stem)
-            st = builder.build(decomposed.subproblem)
+            st = builder.build(problem)
             st.save(
                 output_dir / f"{study_path.stem}_{timestamp}_simulation_table",
                 OutputFormat.CSV,
@@ -171,8 +165,8 @@ def test_constraint_instantiation(study_id: str) -> None:
     config_path = STUDIES_DIR / study_id / "input" / "optim-config.yml"
     optim_config = load_optim_config(config_path)
     time_block = TimeBlock(1, [0, 1, 2])
-    decomposed = build_decomposed_problems(study, time_block, [0], optim_config)
-    linopy_model = decomposed.subproblem.linopy_model
+    problem = build_problem(study, time_block, [0], optim_config)
+    linopy_model = problem.linopy_model
 
     expected = _EXPECTED_CONSTRAINT_COUNTS[study_id]
     for constraint_name, expected_count in expected.items():

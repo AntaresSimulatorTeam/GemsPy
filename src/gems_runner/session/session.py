@@ -23,7 +23,6 @@ from gems_craft.optim_config.parsing import (
     ResolutionMode,
 )
 from gems_craft.optim_config.validation import validate_optim_config
-from gems_craft.study.folder import load_study
 from gems_craft.study.parsing import OutputFormat
 from gems_craft.study.study import Study
 from gems_runner.simulation.heuristic_runner import (
@@ -250,33 +249,20 @@ class SimulationSession:
     def _run_benders(self) -> None:
         from gems_runner.simulation import (
             BendersRunner,
-            build_couplings,
-            build_decomposed_problems,
-            dump_couplings,
+            build_benders_problems,
+            write_benders_files,
         )
 
-        block = TimeBlock(
-            1,
-            list(
-                range(
-                    self.optim_config.time_scope.first_time_step,
-                    self.optim_config.time_scope.last_time_step + 1,
-                )
-            ),
-        )
-        decomposed = build_decomposed_problems(
-            self.study, block, self.scenario_ids, self.optim_config
-        )
-
-        if decomposed.master is not None and self.output_dir is not None:
-            dump_couplings(
-                build_couplings(decomposed, self.optim_config), self.output_dir
-            )
-            BendersRunner(emplacement=self.output_dir).run()
-        else:
+        if self.output_dir is None:
             raise RuntimeError(
-                "Benders decomposition requires a master problem and an output directory for coupling files."
+                "Benders decomposition requires an output directory for its "
+                "MPS and structure files."
             )
+        benders = build_benders_problems(
+            self.study, self.optim_config, self.scenario_ids
+        )
+        write_benders_files(benders, self.output_dir)
+        BendersRunner(emplacement=self.output_dir).run()
 
     # ------------------------------------------------------------------
     # Solving one block

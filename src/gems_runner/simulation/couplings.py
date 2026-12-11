@@ -10,93 +10,42 @@
 #
 # This file is part of the Antares project.
 
+"""Files of a Benders decomposition: one MPS per problem and ``structure.txt``."""
+
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from gems_craft.optim_config.parsing import OptimConfig
-    from gems_runner.simulation.optimization import DecomposedProblems
+    from gems_runner.simulation.decomposition import BendersProblems
 
 
 @dataclass(frozen=True)
 class CouplingRow:
-    """A single entry in the Benders structure file."""
+    """A single entry in the Benders structure file: a coupling instance and
+    its column in one problem."""
 
     problem_id: str
-    component_id: str
-    variable_int_id: int
+    variable_name: str
+    column: int
 
 
 def _format_row(row: CouplingRow) -> str:
-    return f"{row.problem_id:>24}{row.component_id:>48}{row.variable_int_id:>9}"
-
-
-def _master_coupling_row(
-    decomposed: "DecomposedProblems",
-    model_id: str,
-    var_id: str,
-    comp_id: str,
-) -> Optional[CouplingRow]:
-    if decomposed.master is None:
-        return None
-    labels = decomposed.master.get_variable_labels(model_id, var_id)
-    if labels is None:
-        return None
-    return CouplingRow(
-        problem_id=decomposed.master.name,
-        component_id=comp_id,
-        variable_int_id=int(labels.sel(component=comp_id).item()),
+    # The leading spaces keep the fields apart when a value is wider than its column.
+    return (
+        f"{row.problem_id:>24}"
+        f"{' ' + row.variable_name:>48}"
+        f"{' ' + str(row.column):>9}"
     )
 
 
-def _subproblem_coupling_row(
-    decomposed: "DecomposedProblems",
-    model_id: str,
-    var_id: str,
-    comp_id: str,
-) -> Optional[CouplingRow]:
-    labels = decomposed.subproblem.get_variable_labels(model_id, var_id)
-    if labels is None:
-        return None
-    return CouplingRow(
-        problem_id=decomposed.subproblem.name,
-        component_id=comp_id,
-        variable_int_id=int(labels.sel(component=comp_id).item()),
-    )
-
-
-def _coupling_rows_for_variable(
-    decomposed: "DecomposedProblems",
-    model_id: str,
-    var_id: str,
-) -> List[CouplingRow]:
-    rows: List[CouplingRow] = []
-    for comp in decomposed.subproblem.study.model_components.get(model_id, []):
-        for row in (
-            _master_coupling_row(decomposed, model_id, var_id, comp.id),
-            _subproblem_coupling_row(decomposed, model_id, var_id, comp.id),
-        ):
-            if row is not None:
-                rows.append(row)
-    return rows
-
-
-def build_couplings(
-    decomposed: "DecomposedProblems",
-    optim_config: "OptimConfig",
-) -> List[CouplingRow]:
-    from gems_craft.optim_config.parsing import ElementLocation
-
-    rows: List[CouplingRow] = []
-    for mc in optim_config.models:
-        if mc.model_decomposition is not None:
-            for var_cfg in mc.model_decomposition.variables:
-                if var_cfg.location == ElementLocation.MASTER_AND_SUBPROBLEMS:
-                    rows.extend(
-                        _coupling_rows_for_variable(decomposed, mc.id, var_cfg.id)
-                    )
-    return rows
+def build_couplings(benders: "BendersProblems") -> List[CouplingRow]:
+    """One row per (problem, coupling instance present in the problem)."""
+    return [
+        CouplingRow(part.name, name, column)
+        for part in [benders.master, *benders.subproblems]
+        for column, name in sorted(part.couplings.items())
+    ]
 
 
 def dump_couplings(rows: List[CouplingRow], output_dir: Path) -> None:
@@ -105,3 +54,12 @@ def dump_couplings(rows: List[CouplingRow], output_dir: Path) -> None:
     (output_dir / "structure.txt").write_text(
         "\n".join(_format_row(row) for row in rows) + "\n"
     )
+
+
+def write_benders_files(benders: "BendersProblems", output_dir: Path) -> None:
+    """Write ``<problem>.mps`` for the master and each subproblem, and
+    ``structure.txt``, to *output_dir*."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for part in [benders.master, *benders.subproblems]:
+        part.to_highspy().writeModel(str(output_dir / f"{part.name}.mps"))
+    dump_couplings(build_couplings(benders), output_dir)

@@ -1,16 +1,16 @@
 NAME        
 ROWS
  N  Obj     
- E  c0      
+ E  r0      
 COLUMNS
-    x0        Obj       490
-    x1        Obj       200
-    x1        c0        1
+    c0        Obj       490
+    c1        Obj       200
+    c1        r0        1
     MARK0000  'MARKER'                 'INTORG'
-    x2        c0        -10
+    c2        r0        -10
     MARK0001  'MARKER'                 'INTEND'
 RHS
 BOUNDS
- UP BOUND     x0        1000
- UI BOUND     x2        10
+ UP BOUND     c0        1000
+ UI BOUND     c2        10
 ENDATA

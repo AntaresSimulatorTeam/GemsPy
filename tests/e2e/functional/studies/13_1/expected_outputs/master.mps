@@ -2,8 +2,8 @@ NAME
 ROWS
  N  Obj     
 COLUMNS
-    x0        Obj       400
+    c0        Obj       400
 RHS
 BOUNDS
- UP BOUND     x0        1000
+ UP BOUND     c0        1000
 ENDATA

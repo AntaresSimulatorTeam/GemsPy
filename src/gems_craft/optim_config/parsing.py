@@ -151,11 +151,50 @@ class ResolutionMode(str, Enum):
 _SEQUENTIAL_ONLY_FIELDS = ("block_overlap", "carry_over_length")
 
 
+class SplitAxisConfig(ModifiedBaseModel):
+    """One extra Benders splitting axis: a global set or a component property."""
+
+    set_id: Optional[str] = Field(default=None, alias="set")
+    property_id: Optional[str] = Field(default=None, alias="property")
+
+    @model_validator(mode="after")
+    def _exactly_one_axis(self) -> "SplitAxisConfig":
+        if (self.set_id is None) == (self.property_id is None):
+            raise ValueError(
+                "a 'split-by' entry must have exactly one of 'set' or 'property'"
+            )
+        return self
+
+    @property
+    def label(self) -> str:
+        """``set 'year'`` or ``property 'region'``, for messages."""
+        if self.set_id is not None:
+            return f"set '{self.set_id}'"
+        return f"property '{self.property_id}'"
+
+
 class ResolutionConfig(ModifiedBaseModel):
     mode: ResolutionMode = ResolutionMode.FRONTAL
     block_length: Optional[int] = None
     block_overlap: int = 0
     carry_over_length: Optional[int] = None
+    split_by: List[SplitAxisConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_split_by(self) -> "ResolutionConfig":
+        if not self.split_by:
+            return self
+        if self.mode != ResolutionMode.BENDERS_DECOMPOSITION:
+            raise ValueError(
+                f"'split-by' only applies to mode "
+                f"'{ResolutionMode.BENDERS_DECOMPOSITION.value}', but mode is "
+                f"'{self.mode.value}'"
+            )
+        labels = [axis.label for axis in self.split_by]
+        duplicates = sorted({label for label in labels if labels.count(label) > 1})
+        if duplicates:
+            raise ValueError(f"split-by: {', '.join(duplicates)} listed twice")
+        return self
 
     @model_validator(mode="after")
     def _block_length_required_for_windowed_modes(self) -> "ResolutionConfig":

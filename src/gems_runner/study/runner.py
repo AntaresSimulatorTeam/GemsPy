@@ -21,7 +21,7 @@ def _reserve_output_dir(output_root: Path) -> Tuple[str, Path]:
 
     The folder is created without ``exist_ok``, so two runs can never share it.
     It is reserved before solving because the session writes into it while
-    solving: each scenario of the simulation table, or Benders'
+    solving: each scenario of the simulation table, or Benders' MPS files and
     ``structure.txt``.
     """
     output_root.mkdir(parents=True, exist_ok=True)

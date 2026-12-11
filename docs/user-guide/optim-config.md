@@ -184,7 +184,8 @@ optimisation subproblems.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `mode` | str | `"frontal"` | Resolution strategy (see below) |
-| `block-length` | int | — | Timesteps per window; required for windowed modes |
+| `block-length` | int | — | Timesteps per window; required for windowed modes, optional in `benders-decomposition` |
+| `split-by` | list | `[]` | `benders-decomposition` only (rejected in other modes): extra axes along which subproblems are split |
 | `block-overlap` | int | `0` | Sequential mode only (rejected in other modes): shared timesteps between consecutive blocks; must satisfy `0 <= block-overlap < block-length` |
 | `carry-over-length` | int | `block-overlap` | Sequential mode only (rejected in other modes): how many of the shared timesteps are pinned to the previous block's values; must satisfy `0 <= carry-over-length <= block-overlap` |
 
@@ -305,12 +306,64 @@ resolution:
 ### `benders-decomposition`
 
 A Benders decomposition is applied via AntaresXpansion.  Investment decisions
-are placed in a master problem; operational subproblems are solved per scenario.
+are placed in a master problem (see [`model-decomposition`](#model-decomposition));
+operational decisions are split into independent subproblems.
 
 ~~~ yaml
 resolution:
   mode: benders-decomposition
+  block-length: 168        # optional: also split the horizon into weekly blocks
+  split-by:                # optional: also split along these axes
+    - set: year            # one subproblem per element of global set 'year'
+    - property: region     # one subproblem per value of component property 'region'
 ~~~
+
+One subproblem is built per combination of:
+
+| Axis | Split when | Values |
+|---|---|---|
+| scenario | always | each scenario of `scenario-scope` |
+| time | `block-length` is set | each block of `block-length` timesteps |
+| `set: <id>` | listed in `split-by` | each element of the global set `<id>` |
+| `property: <p>` | listed in `split-by` | each value of property `<p>` among the components |
+
+Time blocks are independent: `cyclic` and `drop`
+([`out-of-bounds-processing`](#out-of-bounds-processing)) apply per block, as in
+`parallel-subproblems`.  Information flows between subproblems only through
+`master-and-subproblems` variables.
+
+**Placement rules.**  Every `subproblems` element must depend on each split
+axis: on the scenario, on time when `block-length` is set, and on each
+`split-by` set.  A `property` axis adds no requirement, since each instance
+belongs to one component.  GemsPy raises an error, at config validation or
+when building the problems, when:
+
+- a `split-by` set is not a global set of the system, or a component with
+  `subproblems` elements lacks a `split-by` property;
+- a `subproblems` variable does not depend on a split axis;
+- a `subproblems` constraint does not depend on a split axis, or reads a
+  `subproblems` variable of another subproblem (e.g. through a port to a
+  component of another region): place the variable in
+  `master-and-subproblems`;
+- a `subproblems` objective contribution reads a `master-and-subproblems`
+  variable: place the contribution in `master`.
+
+All errors are reported together.
+
+**Output files.**  `SimulationSession` writes in the output directory one MPS
+per problem — `master.mps` and `subproblem-s<scenario>[-b<block>][-<set><element>][-<property><value>].mps`
+(e.g. `subproblem-s3-b12-year2030-regionfr.mps`) — and `structure.txt`, which
+lists each coupling variable once per problem using it, with its MPS column
+index:
+
+~~~ text
+                  master            continuous_generator_candidate.p_max        0
+        subproblem-s0-b0            continuous_generator_candidate.p_max        3
+~~~
+
+A coupling variable is named `<component>.<variable>[t=<t>,s=<s>,<set>=<element>]`,
+with `t` the absolute timestep and without the dimensions it does not have.
+Xpansion's `benders` then solves the decomposition from these files.
 
 ---
 
@@ -406,10 +459,11 @@ models:
 ~~~
 
 !!! note
-    Master variables must be time-independent.  Master constraints and objective
-    contributions may only reference variables whose location is `master` or
-    `master-and-subproblems`.  GemsPy validates these rules at config-load time
-    and raises an error for any violation.
+    Master constraints and objective contributions may only reference
+    variables whose location is `master` or `master-and-subproblems`.  Master
+    variables may depend on time.  GemsPy validates these rules at config-load
+    time and raises an error for any violation; see
+    [`benders-decomposition`](#benders-decomposition) for the subproblem rules.
 
 ### `heuristics` — integer strategy and thermal heuristics
 

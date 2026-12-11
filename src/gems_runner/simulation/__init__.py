@@ -10,13 +10,22 @@
 #
 # This file is part of the Antares project.
 
-from .couplings import CouplingRow, build_couplings, dump_couplings
+from .couplings import (
+    CouplingRow,
+    build_couplings,
+    dump_couplings,
+    write_benders_files,
+)
+from .decomposition import (
+    BendersProblems,
+    DecomposedProblem,
+    SubproblemKey,
+    build_benders_problems,
+)
 from .optimization import (
-    DecomposedProblems,
     DecompositionFilter,
     LinopyModel,
     OptimizationProblem,
-    build_decomposed_problems,
     build_problem,
 )
 from .runner import BendersRunner

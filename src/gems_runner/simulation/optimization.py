@@ -32,7 +32,6 @@ optimization problem in four phases:
 import functools
 import logging
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -138,6 +137,9 @@ class DecompositionFilter:
     def include_objective(self, model_id: str, obj_id: str) -> bool:
         loc = self._objs.get((model_id, obj_id), self._default)
         return loc in self._target
+
+    def location_of_variable(self, model_id: str, var_name: str) -> "ElementLocation":
+        return self._vars.get((model_id, var_name), self._default)
 
 
 def _constraint_validity_mask(
@@ -396,8 +398,11 @@ class OptimizationProblem:
         ] = None,
         set_sizes: Optional[Dict[str, Dict[str, xr.DataArray]]] = None,
         scenario_ids: Optional[List[int]] = None,
+        constraint_origins: Optional[Dict[str, Tuple[str, str]]] = None,
     ) -> None:
         self.name = name
+        # linopy constraint name -> (model_id, constraint id).
+        self.constraint_origins = constraint_origins or {}
         # model_id -> set_id -> per-component element count (see VectorizedBuilderBase).
         self.set_sizes = set_sizes or {}
         self.linopy_model = linopy_model
@@ -477,6 +482,15 @@ class OptimizationProblem:
         the mutation reaches what the solver actually reads.
         """
         return self._linopy_vars_by_component.get((model_id, var_name, component_id))
+
+    @property
+    def objective_constant(self) -> float:
+        """Constant term of the objective, kept outside the linopy model."""
+        return self._objective_constant
+
+    def variable_keys(self) -> List[Tuple[str, str]]:
+        """``(model_id, var_name)`` of every variable built in this problem."""
+        return list(self._linopy_vars)
 
     def get_variable_labels(
         self, model_id: str, var_name: str
@@ -642,6 +656,7 @@ class _OptimizationProblemBuilder:
         self.scenario_ids = scenario_ids
         self._location_filter = location_filter
         self._oob_filter = oob_filter
+        self.constraint_origins: Dict[str, Tuple[str, str]] = {}
         self._initial_values = _validate_initial_values(initial_values)
 
         self.block_length = len(block.timesteps)
@@ -745,6 +760,7 @@ class _OptimizationProblemBuilder:
             objective_constant=objective_constant,
             set_sizes=self.set_sizes,
             scenario_ids=self.scenario_ids,
+            constraint_origins=self.constraint_origins,
         )
 
     # ------------------------------------------------------------------
@@ -1088,22 +1104,29 @@ class _OptimizationProblemBuilder:
 
                 padding_mask = self._padding_mask(model, lhs)
 
+                def _add(expr: Any, suffix: str) -> None:
+                    name = f"{prefix}__{safe_name}__{suffix}"
+                    self.linopy_model.add_constraints(
+                        expr, name=name, mask=padding_mask
+                    )
+                    self.constraint_origins[name] = (model.id, constraint.name)
+
                 if constraint.is_equality:
                     lb = visit(constraint.lower_bound, builder)
                     if validity_mask is not None:
                         lb = _apply_validity_mask(lb, validity_mask)
-                    self.linopy_model.add_constraints(lhs == lb, name=f"{prefix}__{safe_name}__eq", mask=padding_mask)  # type: ignore[operator,arg-type]
+                    _add(lhs == lb, "eq")  # type: ignore[operator]
                 else:
                     if not is_unbounded(constraint.lower_bound):
                         lb = visit(constraint.lower_bound, builder)
                         if validity_mask is not None:
                             lb = _apply_validity_mask(lb, validity_mask)
-                        self.linopy_model.add_constraints(lhs >= lb, name=f"{prefix}__{safe_name}__lb", mask=padding_mask)  # type: ignore[operator,arg-type]
+                        _add(lhs >= lb, "lb")  # type: ignore[operator]
                     if not is_unbounded(constraint.upper_bound):
                         ub = visit(constraint.upper_bound, builder)
                         if validity_mask is not None:
                             ub = _apply_validity_mask(ub, validity_mask)
-                        self.linopy_model.add_constraints(lhs <= ub, name=f"{prefix}__{safe_name}__ub", mask=padding_mask)  # type: ignore[operator,arg-type]
+                        _add(lhs <= ub, "ub")  # type: ignore[operator]
 
     def _add_objectives_for_model(
         self,
@@ -1242,104 +1265,6 @@ def build_problem(
         initial_values=initial_values,
     )
     return builder.build()
-
-
-# ---------------------------------------------------------------------------
-# Decomposed build — public entry point
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class DecomposedProblems:
-    """Holds the results of a decomposed problem build.
-
-    Attributes
-    ----------
-    subproblem:
-        OptimizationProblem containing all elements whose location is
-        ``subproblems`` or ``master-and-subproblems``.
-    master:
-        OptimizationProblem containing all elements whose location is
-        ``master`` or ``master-and-subproblems``.  ``None`` when the
-        optim-config declares no master-side elements.
-    """
-
-    subproblem: OptimizationProblem
-    master: Optional[OptimizationProblem]
-
-
-def build_decomposed_problems(
-    study: Study,
-    block: TimeBlock,
-    scenario_ids: List[int],
-    optim_config: "OptimConfig",
-    *,
-    subproblem_name: str = "subproblem",
-    master_name: str = "master",
-) -> DecomposedProblems:
-    """Build master and subproblem OptimizationProblems according to *optim_config*.
-
-    The subproblem is always built; it contains every element whose declared
-    location is ``subproblems`` (the default) or ``master-and-subproblems``.
-
-    The master is built only when at least one element in *optim_config* has
-    location ``master`` or ``master-and-subproblems``.
-
-    Per-constraint out-of-bounds-processing rules (cyclic vs. drop) defined
-    in the ``out-of-bounds-processing`` section of optim-config are applied
-    to both the subproblem and the master.  Constraints not listed default to
-    cyclic wrap-around.
-
-    Parameters
-    ----------
-    study:
-        Container holding both the System and the DataBase.
-        Same semantics as :func:`build_problem`.
-    block, scenario_ids:
-        Same semantics as :func:`build_problem`.
-    optim_config:
-        Parsed ``OptimConfig`` from an ``optim-config.yml`` file.
-    subproblem_name, master_name:
-        Labels used for the underlying linopy models.
-    """
-    from gems_craft.optim_config.parsing import ElementLocation
-
-    check_data_requirements(study)
-
-    oob_filter = OutOfBoundsFilter(optim_config)
-
-    master_locs: Set["ElementLocation"] = {
-        ElementLocation.MASTER,
-        ElementLocation.MASTER_AND_SUBPROBLEMS,
-    }
-    sub_locs: Set["ElementLocation"] = {
-        ElementLocation.SUBPROBLEMS,
-        ElementLocation.MASTER_AND_SUBPROBLEMS,
-    }
-
-    oob_filter = OutOfBoundsFilter(optim_config)
-
-    subproblem = _OptimizationProblemBuilder(
-        name=subproblem_name,
-        study=study,
-        block=block,
-        scenario_ids=scenario_ids,
-        location_filter=DecompositionFilter(optim_config, sub_locs),
-        oob_filter=oob_filter,
-    ).build()
-
-    master: Optional[OptimizationProblem] = None
-    if _has_any_master_element(optim_config):
-        master = _OptimizationProblemBuilder(
-            name=master_name,
-            study=study,
-            block=block,
-            scenario_ids=scenario_ids,
-            location_filter=DecompositionFilter(optim_config, master_locs),
-            oob_filter=oob_filter,
-        ).build()
-
-    return DecomposedProblems(subproblem=subproblem, master=master)
 
 
 def _has_any_master_element(config: "OptimConfig") -> bool:
