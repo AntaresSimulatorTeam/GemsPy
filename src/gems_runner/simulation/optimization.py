@@ -32,7 +32,6 @@ optimization problem in four phases:
 import functools
 import logging
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -1266,104 +1265,6 @@ def build_problem(
         initial_values=initial_values,
     )
     return builder.build()
-
-
-# ---------------------------------------------------------------------------
-# Decomposed build — public entry point
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class DecomposedProblems:
-    """Holds the results of a decomposed problem build.
-
-    Attributes
-    ----------
-    subproblem:
-        OptimizationProblem containing all elements whose location is
-        ``subproblems`` or ``master-and-subproblems``.
-    master:
-        OptimizationProblem containing all elements whose location is
-        ``master`` or ``master-and-subproblems``.  ``None`` when the
-        optim-config declares no master-side elements.
-    """
-
-    subproblem: OptimizationProblem
-    master: Optional[OptimizationProblem]
-
-
-def build_decomposed_problems(
-    study: Study,
-    block: TimeBlock,
-    scenario_ids: List[int],
-    optim_config: "OptimConfig",
-    *,
-    subproblem_name: str = "subproblem",
-    master_name: str = "master",
-) -> DecomposedProblems:
-    """Build master and subproblem OptimizationProblems according to *optim_config*.
-
-    The subproblem is always built; it contains every element whose declared
-    location is ``subproblems`` (the default) or ``master-and-subproblems``.
-
-    The master is built only when at least one element in *optim_config* has
-    location ``master`` or ``master-and-subproblems``.
-
-    Per-constraint out-of-bounds-processing rules (cyclic vs. drop) defined
-    in the ``out-of-bounds-processing`` section of optim-config are applied
-    to both the subproblem and the master.  Constraints not listed default to
-    cyclic wrap-around.
-
-    Parameters
-    ----------
-    study:
-        Container holding both the System and the DataBase.
-        Same semantics as :func:`build_problem`.
-    block, scenario_ids:
-        Same semantics as :func:`build_problem`.
-    optim_config:
-        Parsed ``OptimConfig`` from an ``optim-config.yml`` file.
-    subproblem_name, master_name:
-        Labels used for the underlying linopy models.
-    """
-    from gems_craft.optim_config.parsing import ElementLocation
-
-    check_data_requirements(study)
-
-    oob_filter = OutOfBoundsFilter(optim_config)
-
-    master_locs: Set["ElementLocation"] = {
-        ElementLocation.MASTER,
-        ElementLocation.MASTER_AND_SUBPROBLEMS,
-    }
-    sub_locs: Set["ElementLocation"] = {
-        ElementLocation.SUBPROBLEMS,
-        ElementLocation.MASTER_AND_SUBPROBLEMS,
-    }
-
-    oob_filter = OutOfBoundsFilter(optim_config)
-
-    subproblem = _OptimizationProblemBuilder(
-        name=subproblem_name,
-        study=study,
-        block=block,
-        scenario_ids=scenario_ids,
-        location_filter=DecompositionFilter(optim_config, sub_locs),
-        oob_filter=oob_filter,
-    ).build()
-
-    master: Optional[OptimizationProblem] = None
-    if _has_any_master_element(optim_config):
-        master = _OptimizationProblemBuilder(
-            name=master_name,
-            study=study,
-            block=block,
-            scenario_ids=scenario_ids,
-            location_filter=DecompositionFilter(optim_config, master_locs),
-            oob_filter=oob_filter,
-        ).build()
-
-    return DecomposedProblems(subproblem=subproblem, master=master)
 
 
 def _has_any_master_element(config: "OptimConfig") -> bool:

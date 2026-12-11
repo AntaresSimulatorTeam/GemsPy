@@ -17,8 +17,10 @@ its value in the frontal optimum, the master and subproblem objectives must add
 up to the frontal optimum.
 """
 
+from pathlib import Path
 from typing import Any, Dict, List
 
+import highspy
 import numpy as np
 import pandas as pd
 import pytest
@@ -44,7 +46,8 @@ from gems_craft.study import (
     TimeScenarioSeriesData,
     create_component,
 )
-from gems_runner.simulation import TimeBlock, build_problem
+from gems_runner.session import SimulationSession
+from gems_runner.simulation import TimeBlock, build_problem, write_benders_files
 from gems_runner.simulation.decomposition import (
     BendersProblems,
     DecomposedProblem,
@@ -240,6 +243,32 @@ def test_one_subproblem_per_scenario_and_block() -> None:
     _assert_equivalent(benders, _frontal(study, 4), [("CANDIDATE", "p_max")])
 
 
+def test_session_writes_one_mps_per_problem_and_the_structure(tmp_path: Path) -> None:
+    study = _investment_study()
+    config = _config({"block-length": 2}, _INVESTMENT_MODELS, horizon=4)
+
+    SimulationSession(study, config, output_dir=tmp_path).run()
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "master.mps",
+        "structure.txt",
+        "subproblem-s0-b0.mps",
+        "subproblem-s0-b1.mps",
+        "subproblem-s1-b0.mps",
+        "subproblem-s1-b1.mps",
+    ]
+    rows = [
+        line.split() for line in (tmp_path / "structure.txt").read_text().splitlines()
+    ]
+    assert [(problem, name) for problem, name, _ in rows] == [
+        ("master", "CAND.p_max"),
+        ("subproblem-s0-b0", "CAND.p_max"),
+        ("subproblem-s0-b1", "CAND.p_max"),
+        ("subproblem-s1-b0", "CAND.p_max"),
+        ("subproblem-s1-b1", "CAND.p_max"),
+    ]
+
+
 def test_subproblem_objective_on_a_coupling_variable_is_reported() -> None:
     study = _investment_study()
     models = [
@@ -389,6 +418,40 @@ def test_read_of_another_region_subproblem_variable_is_reported() -> None:
         "subproblem: place 'flow' in master-and-subproblems" in message
     )
     assert "requires at least one element in master" in message
+
+
+def test_written_files_reproduce_the_frontal_optimum(tmp_path: Path) -> None:
+    """Same equivalence check, from the MPS files and structure.txt only."""
+    study = _regions_study()
+    models = [
+        {
+            "id": "LINK",
+            "model-decomposition": {
+                "variables": [{"id": "flow", "location": "master-and-subproblems"}]
+            },
+        }
+    ]
+    config = _config({"split-by": [{"property": "region"}]}, models, horizon=2)
+    write_benders_files(build_benders_problems(study, config, [0, 1]), tmp_path)
+
+    columns: Dict[str, Dict[str, int]] = {}
+    for line in (tmp_path / "structure.txt").read_text().splitlines():
+        problem, name, column = line.split()
+        columns.setdefault(problem, {})[name] = int(column)
+    assert sorted(p.stem for p in tmp_path.glob("*.mps")) == sorted(columns)
+
+    frontal = _frontal(study, 2)
+    fixed = _frontal_coupling_values(frontal, [("LINK", "flow")])
+    total = 0.0
+    for problem, coupled in columns.items():
+        h = highspy.Highs()
+        h.setOptionValue("output_flag", False)
+        h.readModel(str(tmp_path / f"{problem}.mps"))
+        for name, column in coupled.items():
+            h.changeColBounds(column, fixed[name], fixed[name])
+        h.run()
+        total += h.getInfo().objective_function_value
+    assert total == pytest.approx(frontal.objective_value)
 
 
 # ---------------------------------------------------------------------------

@@ -1,2 +1,2 @@
-                  master                  continuous_generator_candidate        0
-              subproblem                  continuous_generator_candidate        3
+                  master            continuous_generator_candidate.p_max        0
+        subproblem-s0-b0            continuous_generator_candidate.p_max        3

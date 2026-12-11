@@ -16,13 +16,10 @@ from typing import Dict, List, Optional
 from gems_craft.model.library import Library
 from gems_craft.model.parsing import parse_yaml_library
 from gems_craft.model.resolve_library import resolve_library
-from gems_craft.optim_config.parsing import OptimConfig
-from gems_craft.study import Study
 from gems_craft.study.data import DataBase
 from gems_craft.study.parsing import parse_cli, parse_yaml_system
 from gems_craft.study.resolve_components import build_data_base, resolve_system
 from gems_craft.study.system import System
-from gems_runner.simulation import DecomposedProblems, build_couplings, dump_couplings
 from gems_runner.study.runner import run_study
 
 
@@ -47,14 +44,6 @@ def input_database(study_path: Path, timeseries_path: Optional[Path]) -> DataBas
 def input_system(study_path: Path, libraries: Dict[str, Library]) -> System:
     with study_path.open() as comp:
         return resolve_system(parse_yaml_system(comp), libraries)
-
-
-def _write_structure_txt(
-    decomposed: DecomposedProblems,
-    optim_config: OptimConfig,
-    output_dir: Path,
-) -> None:
-    dump_couplings(build_couplings(decomposed, optim_config), output_dir)
 
 
 # ---------------------------------------------------------------------------
