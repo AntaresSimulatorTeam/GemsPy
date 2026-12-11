@@ -71,6 +71,13 @@ changes, marked **Breaking** below.
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
 
 ### Fixed
+- A scenario that needs a time series the data-series file does not have
+  raises a `ValueError` naming the component, the parameter, the scenarios,
+  the file and where the time series number came from, instead of a numpy
+  `IndexError`. `SimulationSession.run()` reports it before building any
+  problem, through `validate_optim_config(..., database=...)`.
+- `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
+  to read the last column of the file.
 - A port field defined by a constant expression (e.g. `definition: 0`) no
   longer makes `build_problem` fail when its component is connected; the
   constant is contributed once per connection.
