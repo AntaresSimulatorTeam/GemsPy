@@ -118,5 +118,42 @@ def test_objective_values_parallel() -> None:
 def test_objective_values_sequential() -> None:
     objective = _sequential_overlap().objective_values()
 
-    assert sorted(objective["block"]) == [0, 1, 2, 3]
+    assert sorted(objective["block"]) == [0, 1, 2]
     assert (objective["scenario_index"] == 0).all()
+
+
+@pytest.mark.parametrize(
+    "overlap, expected_blocks",
+    [
+        # Before #345 (bug 3), the blocks starting after [6..11] were solved
+        # too, though they only re-solve timesteps of [6..11]:
+        # [9..11] for overlap 3; [8..11], [10..11] for overlap 4;
+        # [7..11] .. [10..11] for overlap 5.
+        (3, [(0, 5), (3, 8), (6, 11)]),
+        (4, [(0, 5), (2, 7), (4, 9), (6, 11)]),
+        (5, [(0, 5), (1, 6), (2, 7), (3, 8), (4, 9), (5, 10), (6, 11)]),
+    ],
+)
+def test_sequential_skips_blocks_holding_no_new_time_step(
+    overlap: int, expected_blocks: list
+) -> None:
+    """Sequential mode solves no block whose timesteps are all in the blocks
+    already solved (#345, bug 3): over t=0..11 with block-length 6, the last
+    block solved is [6..11], the first one that reaches t=11."""
+    config = _config(
+        mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+        block_length=_BLOCK_LENGTH,
+        block_overlap=overlap,
+    )
+    st = SimulationSession(_study(), config).run()
+
+    rows = st.data.dropna(subset=["absolute_time_index"])
+    by_block = rows.groupby("block")["absolute_time_index"]
+    blocks = list(zip(by_block.min().astype(int), by_block.max().astype(int)))
+    assert blocks == expected_blocks
+
+    # Every block holds at least one timestep the previous ones do not.
+    for (_, previous_end), (_, end) in zip(blocks, blocks[1:]):
+        assert end > previous_end
+    # One objective value per block solved, none for skipped blocks.
+    assert sorted(st.objective_values()["block"]) == list(range(len(expected_blocks)))

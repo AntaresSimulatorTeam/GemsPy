@@ -4,10 +4,68 @@ All notable changes to GemsPy are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Taxonomy display priority** - taxonomy parameters and properties accept an
+  optional `display-priority`: `high` or `normal` (default), a UI-only hint on
+  which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
+  (`DisplayPriority` enum).
+### Changed
+- Xpress now receives the problem in memory through linopy's direct API, like
+  HiGHS and Gurobi, instead of through an LP file.
+
+### Fixed
+- **Sequential mode blocks** (#345) - The `sequential-subproblems` loop decided
+  from each block's start whether to go on, which caused three bugs. Studies
+  outside these three cases give the same results.
+  - **The last timestep is solved.** With `block-overlap: 0` and
+    `last-time-step - first-time-step` a multiple of `block-length`, the last
+    timestep was missing from the output, with no error. It is now solved in a
+    block of its own; the other blocks are unchanged.
+  - **A time scope of a single timestep runs** in sequential mode, as one
+    block, instead of raising `ValueError`.
+  - **No block lies inside the previous one.** With `block-overlap > 0`,
+    blocks starting after the first block that reaches `last-time-step` were
+    solved too, though they only re-solved its timesteps (e.g. `[9..11]` after
+    `[6..11]` for `0..11`, `block-length: 6`, `block-overlap: 3`; over a full
+    year `0..8759`, one extra block for `48`/`12`, `48`/`24` or `24`/`12`).
+    They are no longer solved, so their rows, including their
+    `objective-value`, disappear from the output; the values of the other
+    blocks do not change. Tooling that reads the latest block for each
+    timestep now reads the previous block's values, identical for
+    time-dependent variables when the whole overlap is pinned
+    (`carry-over-length` omitted or equal to `block-overlap`).
+
+## [0.4.0] - 2026-11-20
+
+The expression language gains the power operator `^`. Simulation table views
+are renamed so they are not confused with GEMS views, and heuristic
+inputs/outputs must set `type` explicitly. This release contains breaking
+changes, marked **Breaking** below.
+
+### Added
+- **Power operator `^`** - `p^2`, `2^p`, `p^(1 + q)` in any expression of a
+  model library; `^` was a parse error before. It binds tighter than `*`, `/`
+  and unary minus (`-2^2` is `-(2^2) = -4`), and is right-associative (`2^3^2`
+  is `2^(3^2)`). Inside a time shift, a power is written in parentheses
+  (`x[t-(2^2)]` is `x[t-4]`). In constraints, bounds and objectives, its
+  operands can only be parameters and literals: any power of a variable is
+  rejected as non-linear, even `x^1` and `x^0`. In extra outputs, variables
+  are allowed. `^` never raises on values: a negative base with a fractional
+  exponent gives `nan`, zero with a negative exponent or an overflow gives
+  `inf`, cell by cell. In the Python API, `param("p") ** 2` builds the new `PowerNode`.
+
 ### Changed
 - `ComponentView` and `OutputView` are renamed `ComponentResults` and
   `OutputResults`, so that they are not confused with GEMS views. The calls
   `component(...).output(...)`, `value()` and `data` are unchanged.
+- **Breaking** - In optim-config `heuristics`, every `inputs`/`outputs` entry
+  must now set `type`; it no longer defaults to `parameter`.
+- **Breaking** - `ExpressionVisitor.power` is abstract: a custom visitor must
+  implement it to be instantiated.
+- Faster problem build on large systems: a port field summed from connected
+  components no longer builds a dense (components x connected components)
+  matrix. YAML files (systems, libraries, taxonomy, optim-config) are read
+  with libyaml when it is available.
 
 ### Deprecated
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
@@ -20,6 +78,9 @@ All notable changes to GemsPy are documented here.
   problem, through `validate_optim_config(..., database=...)`.
 - `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
   to read the last column of the file.
+- A port field defined by a constant expression (e.g. `definition: 0`) no
+  longer makes `build_problem` fail when its component is connected; the
+  constant is contributed once per connection.
 
 ## [0.3.0] - 2026-10-29
 
