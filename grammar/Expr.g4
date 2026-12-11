@@ -24,18 +24,28 @@ expr
     | '(' expr ')'                             # expression
     | expr op=('/' | '*') expr                 # muldiv
     | expr op=('+' | '-') expr                 # addsub
-    | expr COMPARISON expr                     # comparison
+    | expr op=(EQ | COMPARISON) expr           # comparison
     | 'sum' '(' expr ')'                       # allTimeSum
     | 'sum_connections' '(' portFieldExpr ')'  # portFieldSum
     | 'sum' '(' from=sum_bound '..' to=sum_bound ',' expr ')'  # timeSum
+    | 'sum_over' '(' IDENTIFIER ',' expr ')'   # sumOver
     | IDENTIFIER '(' argList? ')'              # function
-    | IDENTIFIER '[' shift ']'                 # timeShift
-    | IDENTIFIER '[' index_amount ']'          # timeIndex
-    | '(' expr ')' '[' shift ']'               # timeShiftExpr
-    | '(' expr ')' '[' index_amount ']'        # timeIndexExpr
+    | IDENTIFIER '[' indexList ']'             # bracketIndex
+    | '(' expr ')' '[' indexList ']'           # bracketIndexExpr
     ;
 
 argList : expr (',' expr)* ;
+
+// Comma-separated index entries, in any order. Whether a bareEntry is a set shift
+// (`X[fuel + 1]`) or a time index (`X[p + 1]`) is decided by
+// ExpressionNodeBuilderVisitor, which also checks the entry combinations.
+indexList : indexEntry (',' indexEntry)* ;
+
+indexEntry
+    : shift                                # timeShiftEntry
+    | (TIME | IDENTIFIER) EQ index_amount  # keywordEntry
+    | index_amount                         # bareEntry
+    ;
 
 // A time sum bound is either relative to the current time step ("t", "t + ...",
 // "t - ...") or an absolute time index (an expression without "t").
@@ -52,10 +62,11 @@ atom
 // A shift is "t" followed by additive terms: "t - d + 1" is t + (-d + 1).
 shift: TIME (ops+=('+' | '-') terms+=amount_term)*;
 
-// Arithmetic of the terms inside brackets (time shifts, time indices) and of
-// time sum bounds: numbers, parameters, scalar functions, + - * / ^ and
-// parentheses. No variables, port fields, time operators, sums or comparisons.
-// Parameters must be time-independent (checked when the model is created).
+// Arithmetic of the terms inside brackets (time shifts, time indices, set
+// positions "x[fuel=p]", set shifts "x[fuel+p]") and of time sum bounds:
+// numbers, parameters, scalar functions, + - * / ^ and parentheses. No
+// variables, port fields, time operators, sums or comparisons. Parameters must
+// be time-independent (checked when the model is created).
 // A unary minus only starts an expression: "-1", "t + (-1)", not "t + -1".
 index_amount: neg='-'? amount_term (ops+=('+' | '-') terms+=amount_term)*;
 
@@ -79,6 +90,7 @@ fragment CHAR_OR_DIGIT : (CHAR | DIGIT);
 NUMBER        : DIGIT+ ('.' DIGIT+)?;
 TIME          : 't';
 IDENTIFIER    : CHAR CHAR_OR_DIGIT*;
-COMPARISON    : ( '=' | '>=' | '<=' );
+EQ            : '=';
+COMPARISON    : ( '>=' | '<=' );
 
 WS: (' ' | '\t' | '\r'| '\n') -> skip;

@@ -10,8 +10,8 @@
 #
 # This file is part of the Antares project.
 
-"""A time shift, time index or time sum bound must be time-independent and
-contain no variable, port field or time operator, and a time shift, time index
+"""A time shift, time index, time sum bound or set index must be time-independent
+and contain no variable, port field or time operator, and a time shift, time index
 or time sum with bounds must apply to an expression that depends on time,
 checked when the model is created (here through the Python API)."""
 
@@ -110,6 +110,12 @@ def test_valid_time_operators_are_accepted(expr: ExpressionNode) -> None:
             "the time index 'k' depends on time, but must be time-independent. "
             "Declare 'k' with `time-dependent: false`.",
             id="index",
+        ),
+        pytest.param(
+            var("x").set_index("fuel", position=param("k")),
+            "the set index 'k' depends on time, but must be time-independent. "
+            "Declare 'k' with `time-dependent: false`.",
+            id="set-index",
         ),
         pytest.param(
             var("x").time_sum_between(0, var("y")),
