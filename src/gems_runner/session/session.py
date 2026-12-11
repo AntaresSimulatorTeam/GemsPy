@@ -91,17 +91,6 @@ class SimulationSession:
             ResolutionMode.PARALLEL_SUBPROBLEMS,
         ):
             raise ValueError(f"Unknown resolution mode: {mode}")
-        first = self.optim_config.time_scope.first_time_step
-        last = self.optim_config.time_scope.last_time_step
-        if mode == ResolutionMode.SEQUENTIAL_SUBPROBLEMS and first == last:
-            # Checked before anything is solved or written: the sequential
-            # loop solves no block on a single time step. Remove once the
-            # block list is built upfront.
-            raise ValueError(
-                "Sequential mode solves no time block when the time scope has a "
-                f"single time step ({first}..{last}): use frontal or "
-                "parallel-subproblems mode."
-            )
 
         if self.output_dir is None:
             # In memory: the whole table is returned, so it is built at once.
