@@ -24,7 +24,9 @@ Sequential mode with block-length=6, block-overlap=3 over t=0..11:
     block 0: [0  1  2  3  4  5]
     block 1:          [3  4  5  6  7  8]
     block 2:                   [6  7  8  9 10 11]
-    block 3:                            [9 10 11]        (truncated tail)
+
+Block 2 reaches t=11, so it is the last one: a block [9..11] would only
+re-solve timesteps of block 2.
 
 Consecutive blocks share `block-overlap` = 3 absolute timesteps.  The
 `carry-over-length` first shared timesteps of block N+1 are pinned to block
@@ -194,9 +196,8 @@ def test_carry_over_length_fixes_that_many_leading_timesteps(
             **carry_over,
         )
     )
-    # block-length=6, block-overlap=3, t=0..11 → blocks [0..5], [3..8], [6..11]
-    # and the truncated tail [9..11].
-    assert len(problems) == 4
+    # block-length=6, block-overlap=3, t=0..11 → blocks [0..5], [3..8], [6..11].
+    assert len(problems) == 3
     assert not _pinned_window_lengths(
         problems[0]
     ), "Nothing is carried into the first block"
@@ -300,3 +301,27 @@ def test_one_time_step_scope_solves_a_single_block() -> None:
     # Demand at t=5 is 0: nothing to supply, so the block costs nothing.
     assert _value(st, 0, "bus", "unsupplied", 5) == pytest.approx(0.0, abs=1e-6)
     assert float(st.objective_values()["value"].sum()) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_no_block_lies_inside_the_previous_one() -> None:
+    """The first block that reaches `last-time-step` is the last one solved
+    (#345, bug 3): over t=0..11 with block-length=6 and block-overlap=3, the
+    blocks are [0..5], [3..8] and [6..11], and no block [9..11] re-solves
+    timesteps of block 2. Each timestep of the scope is solved, and only
+    blocks 0, 1 and 2 have an objective value."""
+    st, problems = _solve(
+        _config(
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=_BLOCK_LENGTH,
+            block_overlap=_BLOCK_OVERLAP,
+        )
+    )
+    assert [p.block.timesteps for p in problems] == [
+        list(range(0, 6)),
+        list(range(3, 9)),
+        list(range(6, 12)),
+    ]
+    assert set(st.data["block"]) == {0, 1, 2}
+    solved = st.data["absolute_time_index"].dropna().astype(int)
+    assert set(solved) == set(range(len(_DEMAND)))
+    assert sorted(st.objective_values()["block"]) == [0, 1, 2]

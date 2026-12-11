@@ -685,9 +685,9 @@ class _OptimizationProblemBuilder:
             linopy_var = self.linopy_vars.get((mk, var_name))
             if linopy_var is None or "time" not in linopy_var.dims:
                 continue
-            # Pin the first len(init_val.time) timesteps, clamped to this
-            # block's horizon (a truncated final block can be shorter than the
-            # carried window).
+            # Pin the first len(init_val.time) timesteps. A block that receives
+            # a carry-over is longer than the overlap, so the window always
+            # fits: the `min` is only a safeguard.
             pin_length = min(init_val.sizes["time"], self.block_length)
             safe = f"{mk}__{var_name}".replace("-", "_")
             self.linopy_model.add_constraints(

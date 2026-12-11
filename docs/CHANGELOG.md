@@ -13,6 +13,28 @@ All notable changes to GemsPy are documented here.
 - Xpress now receives the problem in memory through linopy's direct API, like
   HiGHS and Gurobi, instead of through an LP file.
 
+### Fixed
+- **Sequential mode blocks** (#345) - The `sequential-subproblems` loop decided
+  from each block's start whether to go on, which caused three bugs. Studies
+  outside these three cases give the same results.
+  - **The last timestep is solved.** With `block-overlap: 0` and
+    `last-time-step - first-time-step` a multiple of `block-length`, the last
+    timestep was missing from the output, with no error. It is now solved in a
+    block of its own; the other blocks are unchanged.
+  - **A time scope of a single timestep runs** in sequential mode, as one
+    block, instead of raising `ValueError`.
+  - **No block lies inside the previous one.** With `block-overlap > 0`,
+    blocks starting after the first block that reaches `last-time-step` were
+    solved too, though they only re-solved its timesteps (e.g. `[9..11]` after
+    `[6..11]` for `0..11`, `block-length: 6`, `block-overlap: 3`; over a full
+    year `0..8759`, one extra block for `48`/`12`, `48`/`24` or `24`/`12`).
+    They are no longer solved, so their rows, including their
+    `objective-value`, disappear from the output; the values of the other
+    blocks do not change. Tooling that reads the latest block for each
+    timestep now reads the previous block's values, identical for
+    time-dependent variables when the whole overlap is pinned
+    (`carry-over-length` omitted or equal to `block-overlap`).
+
 ## [0.4.0] - 2026-11-20
 
 The expression language gains the power operator `^`. Simulation table views
