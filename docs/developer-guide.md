@@ -2,6 +2,8 @@
 
 This page provides useful information for contributors on GemsPy-specific local development tasks. The authoritative branching, versioning, CI/CD, and release process shared across all GEMS repositories (including GemsPy) lives in the **[GEMS Developer Guidelines](https://gems-energy.readthedocs.io/en/latest/support/dev-guidelines/)** — read it before any branching, versioning, or release work.
 
+For how expressions are parsed, checked and turned into linopy expressions, and the fast paths of that process, see [AST resolution](developer-guide/ast-resolution.md).
+
 ## Install dev requirements
 
 Install dev requirements with `uv sync` (or `pip install -e ".[dev]"` for pip users)
