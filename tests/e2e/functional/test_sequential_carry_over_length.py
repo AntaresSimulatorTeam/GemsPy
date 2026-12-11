@@ -84,15 +84,16 @@ def _study() -> Study:
     return study
 
 
-def _config(**resolution: Any) -> OptimConfig:
-    """The study's optim-config, with `resolution` built from the given fields.
+def _config(last_time_step: int = len(_DEMAND) - 1, **resolution: Any) -> OptimConfig:
+    """The study's optim-config over `0..last_time_step`, with `resolution`
+    built from the given fields.
 
     Fields left out are left *unset* (not defaulted), which is what
     distinguishes an omitted `carry-over-length` from an explicit `0`, and what
     keeps `block-overlap` — sequential-only — out of the parallel config.
     """
     return OptimConfig(
-        time_scope=TimeScopeConfig(first_time_step=0, last_time_step=len(_DEMAND) - 1),
+        time_scope=TimeScopeConfig(first_time_step=0, last_time_step=last_time_step),
         scenario_scope=ScenarioScopeConfig(include=[0]),
         models=[
             ModelOptimConfig(
@@ -245,3 +246,27 @@ def test_zero_overlap_blocks_fully_independent() -> None:
                 f"sequential (block-overlap: 0) and parallel modes disagree at "
                 f"t={t} for {component}.{output}: {v_seq} != {v_par}"
             )
+
+
+def test_zero_overlap_solves_the_last_time_step() -> None:
+    """With block-overlap: 0 and `last-time-step - first-time-step` a multiple
+    of `block-length`, the last timestep is solved in a block of its own
+    (#345, bug 1): over t=0..10 with block-length=5, the blocks are [0..4],
+    [5..9] and [10..10], and every timestep of the scope is in the output."""
+    last = 10
+    st, problems = _solve(
+        _config(
+            last_time_step=last,
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=5,
+            block_overlap=0,
+        )
+    )
+    assert [p.block.timesteps for p in problems] == [
+        [0, 1, 2, 3, 4],
+        [5, 6, 7, 8, 9],
+        [10],
+    ]
+    solved = st.data["absolute_time_index"].dropna().astype(int)
+    assert set(solved) == set(range(last + 1))
+    assert _value(st, 2, "bus", "unsupplied", 10) == pytest.approx(0.0, abs=1e-6)

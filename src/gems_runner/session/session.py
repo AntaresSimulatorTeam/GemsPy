@@ -204,14 +204,14 @@ class SimulationSession:
         carry_over_length: int = cfg.effective_carry_over_length
 
         t_start = self.optim_config.time_scope.first_time_step
+        t_end = self.optim_config.time_scope.last_time_step
+        # First timestep not covered by any solved block yet.
+        solved_until = t_start
         block_id = 0
         carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
 
-        while t_start < self.optim_config.time_scope.last_time_step:
-            end = min(
-                t_start + block_length,
-                self.optim_config.time_scope.last_time_step + 1,
-            )
+        while t_start < t_end or solved_until <= t_end:
+            end = min(t_start + block_length, t_end + 1)
             timesteps = list(range(t_start, end))
             block = TimeBlock(block_id, timesteps)
             problem, block_dataframe = self._run_block(
@@ -222,6 +222,7 @@ class SimulationSession:
             yield block_dataframe
             # Written by the caller: not held during the next solve.
             del block_dataframe
+            solved_until = max(solved_until, end)
             # Block N and block N+1 share `block_overlap` absolute
             # timesteps: block N's local indices `block_length - overlap
             # ...` are block N+1's local indices `0 ...`.
