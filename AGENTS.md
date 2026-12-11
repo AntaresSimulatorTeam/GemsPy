@@ -100,6 +100,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `OptimConfig` (`parsing.py`): top-level config loaded from `optim-config.yml`
 - `ResolutionMode` (`parsing.py`): `FRONTAL` (default), `SEQUENTIAL_SUBPROBLEMS`, `PARALLEL_SUBPROBLEMS`, or `BENDERS_DECOMPOSITION`
 - `ModelDecompositionConfig` (`parsing.py`): per-model assignment of variables/constraints/objective contributions to master or subproblems
+- `SplitAxisConfig` (`parsing.py`): one `resolution.split-by` axis of Benders mode, a global `set` or a component `property`; placement rules per split axis checked in `validation.py`
 - `HeuristicConfig` (`parsing.py`): per-model binding of a built-in heuristic (`fast`/`accurate`) to the model's own parameters/variables
 
 **`gems_craft/libs/`** — Resolves the path to bundled YAML model libraries shipped with the package.
@@ -110,7 +111,8 @@ The codebase is split into three packages along a solver-dependency boundary:
 
 **`gems_runner/simulation/`** — Optimization problem construction and solving.
 - `OptimizationProblem` (`optimization.py`): main interface; translates a `Study` into a linopy model solved by HiGHS
-- `DecomposedProblems` (`optimization.py`): holds the master problem and subproblem produced by temporal decomposition
+- `build_benders_problems` (`decomposition.py`): builds the Benders master once, and one problem per time block with all scenarios, split into `DecomposedProblem`s by `SubproblemKey` (scenario, block, `split-by` axes); returns `BendersProblems`
+- `write_benders_files` (`couplings.py`): writes one MPS per Benders problem (via highspy) and `structure.txt` (coupling name and MPS column index per problem)
 - `VectorizedLinearExprBuilder` (`linearize.py`): `ExpressionVisitor` subclass that converts an expression AST into a `VectorizedExpr`
 - `VectorizedBuilderBase` (`vectorized_builder.py`): shared base for all vectorized visitors (used by both `linearize.py` and `extra_output.py`)
 - `TimeBlock` (`time_block.py`): defines the temporal window for one solve
@@ -121,7 +123,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `apply_thermal_heuristics` (`heuristic_runner.py`): injects heuristic-derived bounds into a solved problem
 - `find_min_generation_fast` / `find_num_units_accurate` (`thermal_heuristic.py`): the `fast`/`accurate` heuristic functions
 
-**`gems_runner/session/`** — `SimulationSession`, the stateful entry point wrapping a loaded study for interactive solving. With an `output_dir`, it writes the results to one file per scenario in `output_dir/simulation_table/` (`output_format`, Parquet by default, written in row groups of up to 64,000 rows) and returns the stored table: in sequential and parallel modes, the rows of each block as soon as the block is solved; in frontal mode, which solves once, one scenario at a time. Without an `output_dir`, results stay in memory. `run_study` and the `gemspy` CLI always store them, in `<study>/output/<run_id>/simulation_table/`. Benders mode writes no table folder and returns an empty table.
+**`gems_runner/session/`** — `SimulationSession`, the stateful entry point wrapping a loaded study for interactive solving. With an `output_dir`, it writes the results to one file per scenario in `output_dir/simulation_table/` (`output_format`, Parquet by default, written in row groups of up to 64,000 rows) and returns the stored table: in sequential and parallel modes, the rows of each block as soon as the block is solved; in frontal mode, which solves once, one scenario at a time. Without an `output_dir`, results stay in memory. `run_study` and the `gemspy` CLI always store them, in `<study>/output/<run_id>/simulation_table/`. Benders mode requires an `output_dir`, writes there the MPS files and `structure.txt` instead of a table folder, runs Xpansion's `benders` and returns an empty table.
 
 **`gems_runner/main/`** — the `gemspy` CLI entry point (`main_cli`).
 

@@ -329,6 +329,97 @@ def test_subproblem_constraint_missing_a_split_axis_is_reported() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Storage: time shift, cyclic in each block
+# ---------------------------------------------------------------------------
+
+STORAGE_CANDIDATE = model(
+    id="STORAGE",
+    parameters=[float_parameter("invest_cost", CONSTANT)],
+    variables=[
+        float_variable("level", lower_bound=literal(0)),
+        float_variable("injection", lower_bound=literal(0)),
+        float_variable("withdrawal", lower_bound=literal(0)),
+        float_variable("capacity", lower_bound=literal(0), structure=CONSTANT),
+    ],
+    ports=[ModelPort(port_type=BALANCE_PORT_TYPE, port_name="balance_port")],
+    port_fields_definitions=[
+        PortFieldDefinition(
+            port_field=PortFieldId("balance_port", "flow"),
+            definition=var("withdrawal") - var("injection"),
+        )
+    ],
+    constraints=[
+        Constraint(
+            name="dynamics",
+            expression=var("level")
+            == var("level").shift(-1) + var("injection") - var("withdrawal"),
+        ),
+        Constraint(name="max_level", expression=var("level") <= var("capacity")),
+    ],
+    objective_contributions={"invest": param("invest_cost") * var("capacity")},
+)
+
+
+def _storage_study() -> Study:
+    database = DataBase()
+    database.add_data(
+        "D", "demand", _series([[300, 100], [100, 300], [300, 100], [100, 300]])
+    )
+    database.add_data("N", "spillage_cost", ConstantData(1))
+    database.add_data("N", "ens_cost", ConstantData(1000))
+    database.add_data("G", "p_max", ConstantData(200))
+    database.add_data("G", "cost", ConstantData(40))
+    database.add_data("S", "invest_cost", ConstantData(5))
+
+    node = create_component(model=NODE_WITH_SPILL_AND_ENS, id="N")
+    demand = create_component(model=DEMAND_MODEL, id="D")
+    gen = create_component(model=GENERATOR_MODEL, id="G")
+    storage = create_component(model=STORAGE_CANDIDATE, id="S")
+    system = System("storage")
+    for c in (node, demand, gen, storage):
+        system.add_component(c)
+    for c in (demand, gen, storage):
+        system.connect(PortRef(c, "balance_port"), PortRef(node, "balance_port"))
+    return Study(system, database)
+
+
+def test_time_split_keeps_time_shifts_cyclic_in_each_block() -> None:
+    """With the capacity fixed, the subproblems add up to the blocks solved
+    one by one: ``level[t-1]`` wraps around within each block."""
+    study = _storage_study()
+    models = [
+        {
+            "id": "STORAGE",
+            "model-decomposition": {
+                "variables": [{"id": "capacity", "location": "master-and-subproblems"}],
+                "objective-contributions": [{"id": "invest", "location": "master"}],
+            },
+        }
+    ]
+    config = _config({"block-length": 2}, models, horizon=4)
+    validate_optim_config(config, study.system)
+    capacity, invest = 80.0, 5 * 80.0
+
+    benders = build_benders_problems(study, config, [0, 1])
+    fixed = {"S.capacity": capacity}
+    total = _solve_fixed(benders.master, fixed) + sum(
+        _solve_fixed(sub, fixed) for sub in benders.subproblems
+    )
+
+    reference = invest
+    for block in (TimeBlock(0, [0, 1]), TimeBlock(1, [2, 3])):
+        problem = build_problem(study, block, [0, 1], config)
+        variable = problem.get_component_variable("STORAGE", "capacity", "S")
+        assert variable is not None
+        variable.lower = capacity
+        variable.upper = capacity
+        problem.solve(solver_name="highs")
+        assert problem.termination_condition == "optimal"
+        reference += problem.objective_value - invest
+    assert total == pytest.approx(reference)
+
+
+# ---------------------------------------------------------------------------
 # Regions: split-by property
 # ---------------------------------------------------------------------------
 

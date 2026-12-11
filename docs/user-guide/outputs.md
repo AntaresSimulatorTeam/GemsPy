@@ -53,7 +53,9 @@ at a time.
   refuses it. Delete the folder, or use another `output_dir`, before running
   again.
 - Benders mode produces no simulation table: no `simulation_table/` folder is
-  written and `run()` returns an empty table.
+  written and `run()` returns an empty table. It writes in `output_dir` the MPS
+  files and `structure.txt` passed to Xpansion (see
+  [Benders decomposition](optim-config.md#benders-decomposition)).
 
 ### From the command line: `gemspy` and `run_study`
 

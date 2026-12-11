@@ -38,8 +38,23 @@ All notable changes to GemsPy are documented here.
   - Series files may also use the `.tsv` extension.
   - A time- or scenario-dependent parameter may also read a tidy file (columns
     `time`, `scenario`, `value`), recognised by a `value` column in its first row.
+- **Custom Benders decomposition** - one subproblem per scenario, per time block
+  when `resolution.block-length` is set, and per element of each
+  `resolution.split-by` axis (a global set or a component property).
+  - `SimulationSession` writes `master.mps`, one `subproblem-*.mps` per
+    subproblem and `structure.txt`, which gives each coupling variable instance
+    (`<component>.<variable>[t=..,s=..,<set>=..]`) its column index in each MPS.
+  - A `subproblems` element that does not depend on a split axis, a
+    `subproblems` constraint reading another subproblem's variable and a
+    `subproblems` objective contribution reading a `master-and-subproblems`
+    variable are reported as errors.
 
 ### Changed
+- **Breaking** - Benders decomposition builds one subproblem per scenario
+  instead of a single subproblem, and `structure.txt` gives MPS column indices
+  instead of linopy labels. `build_decomposed_problems` and
+  `DecomposedProblems` are replaced by `build_benders_problems` and
+  `BendersProblems`. Master and coupling variables may depend on time.
 - **Breaking** - time shifts, time indices and time sum bounds only accept
   numbers, parameters, `+ - * / ^`, parentheses and the functions `floor`,
   `ceil`, `round`, `abs`, `max`, `min`, `expec`, with the usual precedence and
