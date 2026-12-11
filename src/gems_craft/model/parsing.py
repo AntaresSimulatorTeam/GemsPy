@@ -138,9 +138,8 @@ class LibraryFileSchema(ModifiedBaseModel):
 
 
 def parse_yaml_library(input: typing.TextIO) -> LibrarySchema:
-    tree = load_yaml(input)
     try:
-        return LibraryFileSchema.model_validate(safe_load(input)).library
+        return LibraryFileSchema.model_validate(load_yaml(input)).library
     except ValidationError as e:
         name = getattr(input, "name", "<string>")
         raise ValueError(f"Invalid library file {name}: {e}") from e

@@ -120,8 +120,11 @@ def parse_yaml_system(input_study: TextIO, schema: Type[_S]) -> _S: ...
 def parse_yaml_system(
     input_study: TextIO, schema: Type[SystemSchema] = SystemSchema
 ) -> SystemSchema:
-    tree = load_yaml(input_study)
-    return schema.model_validate(tree["system"])
+    try:
+        return SystemFileSchema[schema].model_validate(load_yaml(input_study)).system  # type: ignore[valid-type]
+    except ValidationError as e:
+        name = getattr(input_study, "name", "<string>")
+        raise ValueError(f"Invalid system file {name}: {e}") from e
 
 
 def write_yaml_system(system: SystemSchema, path: Path) -> None:
