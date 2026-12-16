@@ -207,12 +207,25 @@ class ResolutionConfig(ModifiedBaseModel):
                 raise ValueError(
                     f"'carry-over-length' must be >= 0, got {self.carry_over_length}"
                 )
-            if self.carry_over_length > self.block_overlap:
+            if self.carry_over_length > self.smallest_overlap:
                 raise ValueError(
                     f"'carry-over-length' ({self.carry_over_length}) must be <= "
-                    f"'block-overlap' ({self.block_overlap})"
+                    f"'block-overlap' ({self.smallest_overlap})"
                 )
         return self
+
+    @property
+    def smallest_overlap(self) -> int:
+        """The smallest number of timesteps that two consecutive blocks share:
+        the upper bound of every carry-over length (``carry-over-length`` and
+        the lengths of ``models[].carry-over``).
+
+        Every block starts ``block-length - block-overlap`` timesteps after the
+        previous one, so consecutive blocks always share ``block-overlap``
+        timesteps (the last block, cut at ``last-time-step``, is still longer
+        than the overlap). It only differs from ``block-overlap`` once the shift
+        between blocks can vary."""
+        return self.block_overlap
 
     @property
     def effective_carry_over_length(self) -> int:
