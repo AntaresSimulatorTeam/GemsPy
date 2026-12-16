@@ -55,10 +55,6 @@ class ExprVisitor(ParseTreeVisitor):
     def visitTimeShiftExpr(self, ctx: ExprParser.TimeShiftExprContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#portField.
-    def visitPortField(self, ctx: ExprParser.PortFieldContext):
-        return self.visitChildren(ctx)
-
     # Visit a parse tree produced by ExprParser#muldiv.
     def visitMuldiv(self, ctx: ExprParser.MuldivContext):
         return self.visitChildren(ctx)
@@ -103,32 +99,32 @@ class ExprVisitor(ParseTreeVisitor):
     def visitShift(self, ctx: ExprParser.ShiftContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#signedAtom.
-    def visitSignedAtom(self, ctx: ExprParser.SignedAtomContext):
+    # Visit a parse tree produced by ExprParser#index_amount.
+    def visitIndex_amount(self, ctx: ExprParser.Index_amountContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#signedExpression.
-    def visitSignedExpression(self, ctx: ExprParser.SignedExpressionContext):
+    # Visit a parse tree produced by ExprParser#amount_term.
+    def visitAmount_term(self, ctx: ExprParser.Amount_termContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#shiftMuldiv.
-    def visitShiftMuldiv(self, ctx: ExprParser.ShiftMuldivContext):
+    # Visit a parse tree produced by ExprParser#amount_power.
+    def visitAmount_power(self, ctx: ExprParser.Amount_powerContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#shiftAddsub.
-    def visitShiftAddsub(self, ctx: ExprParser.ShiftAddsubContext):
+    # Visit a parse tree produced by ExprParser#amountNumber.
+    def visitAmountNumber(self, ctx: ExprParser.AmountNumberContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#rightExpression.
-    def visitRightExpression(self, ctx: ExprParser.RightExpressionContext):
+    # Visit a parse tree produced by ExprParser#amountIdentifier.
+    def visitAmountIdentifier(self, ctx: ExprParser.AmountIdentifierContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#rightMuldiv.
-    def visitRightMuldiv(self, ctx: ExprParser.RightMuldivContext):
+    # Visit a parse tree produced by ExprParser#amountFunction.
+    def visitAmountFunction(self, ctx: ExprParser.AmountFunctionContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#rightAtom.
-    def visitRightAtom(self, ctx: ExprParser.RightAtomContext):
+    # Visit a parse tree produced by ExprParser#amountParenthesis.
+    def visitAmountParenthesis(self, ctx: ExprParser.AmountParenthesisContext):
         return self.visitChildren(ctx)
 
 
