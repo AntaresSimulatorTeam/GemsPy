@@ -118,6 +118,12 @@ def test_valid_time_operators_are_accepted(expr: ExpressionNode) -> None:
             id="set-index",
         ),
         pytest.param(
+            var("x").set_index("fuel", relative_shift=param("k")),
+            "the set shift 'k' depends on time, but must be time-independent. "
+            "Declare 'k' with `time-dependent: false`.",
+            id="set-shift",
+        ),
+        pytest.param(
             var("x").time_sum_between(0, var("y")),
             "the time sum bound 'y' cannot contain a variable.",
             id="variable",

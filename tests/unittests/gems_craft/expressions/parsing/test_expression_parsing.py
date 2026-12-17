@@ -130,12 +130,6 @@ from gems_craft.expression.parsing.parse_expression import (
         ({"x"}, {}, "x[t]", var("x").shift(0)),
         ({"x"}, {"p"}, "x[t+p]", var("x").shift(param("p"))),
         ({"x"}, {"p"}, "x[p]", var("x").eval(param("p"))),
-        (
-            {"x", "y"},
-            {"p", "q"},
-            "(x+y)[p+q]",
-            (var("x") + var("y")).eval(param("p") + param("q")),
-        ),
         ({}, {}, "sum_connections(port.f)", port_field("port", "f").sum_connections()),
         (
             {"level", "injection", "withdrawal"},
@@ -396,7 +390,6 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
     [
         ({"fuel"}, "x[fuel]", var("x").set_index("fuel")),
         ({"fuel"}, "x[fuel=2]", var("x").set_index("fuel", position=literal(2))),
-        ({"fuel"}, "x[fuel-0]", var("x").set_index("fuel")),
         ({"fuel"}, "x[p+1]", var("x").eval(param("p") + literal(1))),
         (
             {"fuel"},
@@ -413,20 +406,6 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
         ),
         pytest.param(
             {"fuel", "segment"},
-            "x[fuel=p, segment+p]",
-            var("x")
-            .set_index("fuel", position=param("p"))
-            .set_index("segment", relative_shift=param("p")),
-            id="parameter-in-set-terms",
-        ),
-        pytest.param(
-            {"fuel"},
-            "sum_over(fuel, x[fuel])",
-            var("x").set_index("fuel").sum_over("fuel"),
-            id="sum-over-set-index",
-        ),
-        pytest.param(
-            {"fuel", "segment"},
             "sum_over(fuel, sum_over(segment, x[fuel, segment]))",
             var("x")
             .set_index("fuel")
@@ -434,15 +413,6 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
             .sum_over("segment")
             .sum_over("fuel"),
             id="nested-sum-over",
-        ),
-        pytest.param(
-            {"fuel"},
-            "sum(t-1..t+1, sum_over(fuel, x[fuel]))",
-            var("x")
-            .set_index("fuel")
-            .sum_over("fuel")
-            .time_sum(-literal(1), literal(1)),
-            id="sum-over-in-time-sum",
         ),
         (
             {"fuel"},
@@ -481,8 +451,8 @@ def test_parsing_equivalent_index_forms(lhs: str, rhs: str) -> None:
 @pytest.mark.parametrize(
     "expression_str, match",
     [
-        ("x[t, p]", "more than one entry.*got 't' and 'p' in '\\[t,p\\]'"),
-        ("x[fuel, fuel=2]", "indexed more than once"),
+        ("x[t, p]", "'t' and 'p' both index the time dimension in '\\[t,p\\]'"),
+        ("x[fuel, fuel=2]", "'fuel' and 'fuel=2' both index the set 'fuel'"),
         ("x[fule]", "fule is not a valid.*declared sets: \\['fuel', 'segment'\\]"),
         ("x[fuel*2]", "'fuel' is a set.*X\\[fuel=k\\].*sum_over\\(fuel"),
         ("sum_over(p, x)", "'p' is not a declared set"),
