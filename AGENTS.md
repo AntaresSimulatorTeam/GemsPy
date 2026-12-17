@@ -94,6 +94,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `ResolutionMode` (`parsing.py`): `FRONTAL` (default), `SEQUENTIAL_SUBPROBLEMS`, `PARALLEL_SUBPROBLEMS`, or `BENDERS_DECOMPOSITION`
 - `ModelDecompositionConfig` (`parsing.py`): per-model assignment of variables/constraints/objective contributions to master or subproblems
 - `HeuristicConfig` (`parsing.py`): per-model binding of a built-in heuristic (`fast`/`accurate`) to the model's own parameters/variables
+- `CarryOverConfig` (`parsing.py`), `parse_carry_over_length` (`carry_over.py`): per-variable carry-over lengths of sequential mode (`models[].carry-over`), an integer or an expression of the model's time-independent parameters; parsing returns a `CarryOverLength` (expression, parameters read, scenario dependence). `ResolutionConfig.smallest_overlap` is the bound of every carry-over length, and `smallest_overlap_label` names it in errors
 
 **`gems_craft/libs/`** — Resolves the path to bundled YAML model libraries shipped with the package.
 
@@ -111,6 +112,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `SimulationTable` (`simulation_table.py`): the results of a run, in memory or stored on disk (`open` / `save`); reads its rows through an internal `_TableStore` (`table_store.py`: `_MemoryStore`; `table_folder.py`: `_FolderStore`) and exposes the results of a component and of its outputs (`component(...).output(...)` → `ComponentResults` / `OutputResults`) and `to_pandas` / `iter_scenario_frames` / `scan`
 - `_TableWriter`, `_Manifest` (`table_folder.py`): write a simulation table folder (one file per scenario, `scenario-common`, `manifest.json` written last)
 - `SimulationColumns`, `SIMULATION_TABLE_SCHEMA` (`table_schema.py`): columns and fixed schema of the simulation table
+- `evaluate_carry_over_lengths` (`carry_over.py`): evaluates the `models[].carry-over` lengths before the first block is solved, vectorized with numpy over (component, scenario), each parameter read once per component; returns a `CarryOverLengthTable` (`int32`) whose `for_scenario` gives the `CarryOverLengths` of one scenario. Non-finite values become `nan` so that `min`/`max` cannot hide them; its operator tables must match `UNARY_NODES`/`BINARY_NODES`/`N_ARY_NODES` of `gems_craft.optim_config.carry_over` (a test checks it). `build_problem(..., carry_over_lengths=...)` then fixes each component over its own length
 - `apply_thermal_heuristics` (`heuristic_runner.py`): injects heuristic-derived bounds into a solved problem
 - `find_min_generation_fast` / `find_num_units_accurate` (`thermal_heuristic.py`): the `fast`/`accurate` heuristic functions
 

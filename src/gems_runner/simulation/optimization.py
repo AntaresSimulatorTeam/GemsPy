@@ -52,6 +52,7 @@ from gems_craft.study.parsing import IntegerStrategyId
 from gems_craft.study.study import Study
 from gems_craft.study.system import Component
 from gems_craft.study.validation import check_data_requirements
+from gems_runner.simulation.carry_over import CarryOverLengths
 from gems_runner.simulation.linearize import (
     VectorizedExpr,
     VectorizedLinearExprBuilder,
@@ -624,6 +625,65 @@ def _validate_initial_values(
     return values
 
 
+def _validate_carry_over_lengths(
+    carry_over_lengths: Optional[CarryOverLengths],
+    initial_values: Dict[Tuple[str, str], xr.DataArray],
+) -> CarryOverLengths:
+    """Check *carry_over_lengths* against *initial_values* and return them.
+
+    Each entry is an array of non-negative integers over ``component`` only,
+    with each component once. For a variable with initial values, it gives a
+    length to every component of the values, and no length is longer than the
+    values: a component is never left free, nor fixed over values it does not
+    have, by mistake."""
+    lengths_by_variable = carry_over_lengths or {}
+    for key, lengths in lengths_by_variable.items():
+        if lengths.dims != ("component",):
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] must have the single dimension "
+                f"'component'; got dims {tuple(lengths.dims)}"
+            )
+        if not np.issubdtype(lengths.dtype, np.integer):
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] must hold integers; got dtype "
+                f"{lengths.dtype}"
+            )
+        if lengths.size and int(lengths.min()) < 0:
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] must be >= 0; got "
+                f"{int(lengths.min())}"
+            )
+        component_index = lengths.indexes.get("component")
+        if component_index is None:
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] must be labelled by component"
+            )
+        if not component_index.is_unique:
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] lists a component more than once"
+            )
+        values = initial_values.get(key)
+        if values is None:
+            continue
+        if lengths.size and int(lengths.max()) > values.sizes["time"]:
+            raise ValueError(
+                f"carry_over_lengths[{key!r}] reaches {int(lengths.max())} "
+                f"timesteps, but initial_values[{key!r}] has "
+                f"{values.sizes['time']}"
+            )
+        if "component" in values.dims:
+            missing = sorted(
+                set(values.coords["component"].values.tolist())
+                - set(lengths.coords["component"].values.tolist())
+            )
+            if missing:
+                raise ValueError(
+                    f"carry_over_lengths[{key!r}] has no length for components "
+                    f"{missing}"
+                )
+    return lengths_by_variable
+
+
 class _OptimizationProblemBuilder:
     """
     Builds the linopy problem in 5 phases:
@@ -634,7 +694,9 @@ class _OptimizationProblemBuilder:
       5. Add the carry-over constraints of *initial_values* (sequential mode):
          each time-dependent variable is *fixed*, over the block's first ``k``
          timesteps, to the value the previous block computed for the same
-         absolute timestep.  Time-independent variables are never pinned.
+         absolute timestep (with *carry_over_lengths*, the first ``length``
+         timesteps of each component).  Time-independent variables are never
+         pinned.
     """
 
     def __init__(
@@ -646,6 +708,7 @@ class _OptimizationProblemBuilder:
         location_filter: Optional[DecompositionFilter] = None,
         oob_filter: Optional[OutOfBoundsFilter] = None,
         initial_values: Optional[Dict[Tuple[str, str], xr.DataArray]] = None,
+        carry_over_lengths: Optional[CarryOverLengths] = None,
     ) -> None:
         self.name = name
         self.study = study
@@ -654,6 +717,9 @@ class _OptimizationProblemBuilder:
         self._location_filter = location_filter
         self._oob_filter = oob_filter
         self._initial_values = _validate_initial_values(initial_values)
+        self._carry_over_lengths = _validate_carry_over_lengths(
+            carry_over_lengths, self._initial_values
+        )
 
         self.block_length = len(block.timesteps)
         self.time_coord = list(range(self.block_length))
@@ -708,10 +774,11 @@ class _OptimizationProblemBuilder:
             # fits: the `min` is only a safeguard.
             pin_length = min(init_val.sizes["time"], self.block_length)
             safe = f"{mk}__{var_name}".replace("-", "_")
+            window = linopy_var.isel(time=slice(0, pin_length))
             self.linopy_model.add_constraints(
-                linopy_var.isel(time=slice(0, pin_length))
-                == init_val.isel(time=slice(0, pin_length)),  # type: ignore[arg-type]
+                window == init_val.isel(time=slice(0, pin_length)),  # type: ignore[arg-type]
                 name=f"carry_over__{safe}",
+                mask=self._carry_over_mask(mk, var_name, window),
             )
 
         # Extract the constant part of the objective (whole objective or constant term of a mixed one), since linopy rejects constants.
@@ -754,6 +821,21 @@ class _OptimizationProblemBuilder:
             objective_constant=objective_constant,
             scenario_ids=self.scenario_ids,
         )
+
+    def _carry_over_mask(
+        self, model_id: str, var_name: str, window: linopy.Variable
+    ) -> Optional[xr.DataArray]:
+        """With per-component lengths (``models[].carry-over``), only the
+        first ``length`` timesteps of each component are fixed: the mask of
+        those entries of *window*. None fixes the whole window."""
+        lengths = self._carry_over_lengths.get((model_id, var_name))
+        if lengths is None:
+            return None
+        # Aligned by label: a model split across integer-strategy groups has
+        # its components in another order in the merged variable.
+        per_component = lengths.sel(component=window.coords["component"].values)
+        time_index = xr.DataArray(window.coords["time"].values, dims=["time"])
+        return (time_index < per_component).broadcast_like(window.labels)
 
     # ------------------------------------------------------------------
     # Phase 1 — Parameter arrays
@@ -1159,6 +1241,7 @@ def build_problem(
     optim_config: "Optional[OptimConfig]" = None,
     problem_name: str = "optimization_problem",
     initial_values: Optional[Dict[Tuple[str, str], xr.DataArray]] = None,
+    carry_over_lengths: Optional[CarryOverLengths] = None,
 ) -> OptimizationProblem:
     """
     Build and return an OptimizationProblem for the given time block.
@@ -1188,6 +1271,14 @@ def build_problem(
         value without a ``time`` dimension raises ``ValueError`` before the
         problem is built.  Entries whose variable is time-independent, or is
         absent from this block, are ignored.
+    carry_over_lengths:
+        Optional per-component lengths keyed by ``(model_id, var_name)``, as
+        integer ``xr.DataArray`` over the ``component`` dimension: for these
+        variables, only the first ``length`` timesteps of each component's
+        ``initial_values`` window are fixed (``models[].carry-over``).  Other
+        variables fix their whole window.  A length must be given for every
+        component of the variable's initial values, and be at most their
+        number of timesteps: ``ValueError`` otherwise.
     """
     check_data_requirements(study)
 
@@ -1199,6 +1290,7 @@ def build_problem(
         oob_filter=oob_filter,
         scenario_ids=scenario_ids,
         initial_values=initial_values,
+        carry_over_lengths=carry_over_lengths,
     )
     return builder.build()
 

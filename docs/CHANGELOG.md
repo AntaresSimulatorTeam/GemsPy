@@ -5,6 +5,17 @@ All notable changes to GemsPy are documented here.
 ## [Unreleased]
 
 ### Added
+- **Per-variable carry-over lengths** - in `sequential-subproblems` mode,
+  `models[].carry-over` sets, for chosen time-dependent variables of a model,
+  how many leading timesteps of each block are fixed to the previous block's
+  values: an integer, or an expression of the model's time-independent
+  parameters evaluated per component and scenario (e.g.
+  `max(min_up_duration, min_down_duration)`). Unlisted variables keep
+  `resolution.carry-over-length`. Lengths are checked against `block-overlap`
+  before the first block is solved. No change for studies without it. In the
+  API: `build_problem(carry_over_lengths=...)`, `evaluate_carry_over_lengths`,
+  `CarryOverLengthTable` and `CarryOverLengths` in `gems_runner.simulation`,
+  and `ResolutionConfig.smallest_overlap` (#341).
 - **Taxonomy display priority** - taxonomy parameters and properties accept an
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`

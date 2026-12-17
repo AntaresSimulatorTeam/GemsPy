@@ -23,7 +23,9 @@ from gems_craft.expression.expression import (
     UnaryOperatorNode,
     VariableNode,
 )
+from gems_craft.optim_config.carry_over import parse_carry_over_length
 from gems_craft.optim_config.parsing import (
+    CarryOverConfig,
     ElementLocation,
     HeuristicConfig,
     ModelDecompositionConfig,
@@ -95,6 +97,37 @@ def _check_oob_constraint_ids(
             errors.append(
                 f"Out-of-bounds constraint '{constraint_config.id}' not found in model '{model_config_id}'"
             )
+
+
+def _check_carry_over(
+    carry_over: CarryOverConfig,
+    model: "Model",
+    model_config_id: str,
+    errors: List[str],
+) -> None:
+    """Every listed variable exists and is time-dependent, and every length
+    parses and only uses what a length may use. Lengths are evaluated, and
+    checked against the overlap, before the first block is solved."""
+    for variable_config in carry_over.variables:
+        where = (
+            f"Carry-over of variable '{variable_config.id}' "
+            f"in model '{model_config_id}'"
+        )
+        variable = model.variables.get(variable_config.id)
+        if variable is None:
+            errors.append(
+                f"Carry-over variable '{variable_config.id}' not found in model "
+                f"'{model_config_id}'"
+            )
+        elif not variable.structure.time:
+            errors.append(
+                f"{where}: the variable is time-independent, and time-independent "
+                "variables are never carried over"
+            )
+        try:
+            parse_carry_over_length(variable_config.length, model)
+        except ValueError as error:
+            errors.append(f"{where}: {error}")
 
 
 def _check_id_existence(
@@ -355,6 +388,9 @@ def validate_optim_config(
       assigned to ``master`` or ``master-and-subproblems``.
     - Heuristic inputs/outputs reference existing model parameters/variables with the
       time-dependence the heuristic function expects.
+    - Carry-over variables exist and are time-dependent; their lengths parse
+      and only use literals, time-independent parameters and the allowed
+      operators and functions.
     - The scenario scope selects at least one scenario.
     - If ``scenario_builder`` is provided, every scenario index in
       ``config.scenario_scope.scenario_ids`` is defined for every scenario
@@ -406,6 +442,10 @@ def validate_optim_config(
                 )
             for heuristic_config in model_config.heuristics:
                 _check_heuristic_elements(heuristic_config, model, errors)
+            if model_config.carry_over is not None:
+                _check_carry_over(
+                    model_config.carry_over, model, model_config.id, errors
+                )
 
     _check_heuristic_ids_declared(config, system, errors)
 

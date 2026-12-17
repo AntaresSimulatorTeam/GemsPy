@@ -53,6 +53,8 @@ models:
           mode: cyclic   # wrap time index at horizon boundaries
 
   - id: thermal
+    # carry-over: per-variable carry-over lengths in sequential mode; not
+    # combined here with the heuristic below, see the carry-over section
     heuristics:                          # see section below
       - id: accurate
         inputs:
@@ -191,7 +193,7 @@ optimisation subproblems.
 | `mode` | str | `"frontal"` | Resolution strategy (see below) |
 | `block-length` | int | — | Timesteps per window; required for windowed modes |
 | `block-overlap` | int | `0` | Sequential mode only (rejected in other modes): shared timesteps between consecutive blocks; must satisfy `0 <= block-overlap < block-length` |
-| `carry-over-length` | int | `block-overlap` | Sequential mode only (rejected in other modes): how many of the shared timesteps are pinned to the previous block's values; must satisfy `0 <= carry-over-length <= block-overlap` |
+| `carry-over-length` | int | `block-overlap` | Sequential mode only (rejected in other modes): how many of the shared timesteps are pinned to the previous block's values, for every variable not listed in [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths); must satisfy `0 <= carry-over-length <= block-overlap` |
 
 ### `frontal` (default)
 
@@ -263,12 +265,15 @@ Reading it:
 Defaults and special values:
 
 - **Omitted** `carry-over-length` resolves to `block-overlap`: the whole
-  overlap zone is pinned.  This is the right default when the overlap exists
+  overlap zone is pinned, for every variable not listed in
+  [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths).  This is the right default when the overlap exists
   to provide history for lag-dependent constraints without re-litigating
   decisions the previous block already made.
 - **Explicit `carry-over-length: 0`** is legal and distinct from omitting the
-  field: blocks overlap for lag-constraint history, but no timestep is pinned
-  — block *N+1* re-solves the whole overlap window independently.
+  field: blocks overlap for lag-constraint history, but no timestep of a
+  variable not listed in `models[].carry-over` is pinned — block *N+1*
+  re-solves the whole overlap window independently.  With `models[].carry-over`,
+  this fixes only the variables listed there.
 - Validation requires `0 <= carry-over-length <= block-overlap` (and
   `0 <= block-overlap < block-length`), with no special case at
   `block-overlap: 0`.
@@ -276,21 +281,23 @@ Defaults and special values:
 Overlapping timesteps appear once per block in the simulation table, tagged
 with the `block` column — nothing is lost or silently merged.  Downstream
 tooling decides which block's version of a shared timestep is authoritative;
-`carry-over-length` only controls how much two consecutive blocks may
-*disagree* on that shared window.
+`carry-over-length` (and, per variable, `models[].carry-over`) only controls
+how much two consecutive blocks may *disagree* on that shared window.
 
 **What the carry-over pins.**  The mechanism is plain *variable fixing*: for
 block *N+1*, every time-dependent variable whose block-relative timestep falls
-in `[0, carry-over-length[` is fixed to the value block *N* computed for the
-**same absolute timestep**.  Two consequences are worth spelling out:
+in `[0, carry-over-length[` (or `[0, length[` for a variable listed in
+`models[].carry-over`, per component) is fixed to the value block *N* computed
+for the **same absolute timestep**.  Two consequences are worth spelling out:
 
 - It is **not** an initial-condition mechanism.  Block *N+1*'s problem is not
   given the value of the timestep *preceding* its window, so a `t-1` time-shift
   operator at the block's first timestep still resolves against that block's own
   border condition (cyclic by default) rather than reaching into block *N*.
 - It applies to **all** time-dependent variables of all models, not only
-  state-like ones such as a storage level.  Finer, per-model granularity can be
-  added later if a use case needs it.
+  state-like ones such as a storage level.  [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths)
+  sets another length for chosen variables of a model, which can differ
+  between its components.
 
 **Time-independent** variables (`structure.time = False`, e.g. an investment
 capacity) are never carried over — nothing links their values across blocks, so
@@ -379,6 +386,98 @@ warning.
 
 **Limitation:** the definition of a port field (e.g. `p.f = x[t-1]`) is not
 inspected, so a read of `x[-1]` there does not skip the constraint.
+
+### `carry-over` — per-variable carry-over lengths
+
+In `sequential-subproblems` mode, `resolution.carry-over-length` fixes the
+same number of leading timesteps for every time-dependent variable. How much
+history a block must not rewrite depends on the component, though: a thermal
+cluster with 24-hour minimum up/down durations needs about 24 fixed timesteps,
+a peaker about 1. `carry-over` sets, for chosen variables of a model, a length
+that can differ between its components. Every length must fit in the overlap:
+`block-overlap` must be at least the longest one.
+
+~~~ yaml
+resolution:
+  mode: sequential-subproblems
+  block-length: 48
+  block-overlap: 12
+  carry-over-length: 2         # every variable not listed below
+
+models:
+  - id: antares_legacy_models.thermal
+    carry-over:
+      variables:
+        - id: num_units_on
+          length: max(min_up_duration, min_down_duration)
+        - id: num_units_starting
+          length: max(min_up_duration, min_down_duration)
+        - id: num_units_stopping
+          length: max(min_up_duration, min_down_duration)
+        - id: num_units_failing
+          length: max(min_up_duration, min_down_duration)
+    out-of-bounds-processing:
+      constraints:
+        - {id: on_units_dynamics, mode: drop}
+        - {id: min_up_duration_cst, mode: drop}
+        - {id: min_down_duration_cst, mode: drop}
+~~~
+
+Here a cluster with 8-hour minimum durations has its four commitment variables
+fixed over the first 8 timesteps of each block, and a cluster with 1-hour
+durations over the first timestep only. Every other variable, of this model or
+another one, keeps `carry-over-length` (2).
+
+All four variables are listed because the minimum up/down constraints read all
+of them over the last `min_up_duration` or `min_down_duration` timesteps:
+fixing `num_units_on` alone would let the next block rewrite the others. With
+`drop`, these constraints are not enforced at the timesteps whose look-back
+leaves the block, all of which are fixed, instead of wrapping around to the
+block's end (this also frees the initial commitment of the first block).
+
+| Key | Type | Description |
+|---|---|---|
+| `id` | str | A time-dependent variable of the model |
+| `length` | int or str | Number of leading timesteps fixed: a non-negative integer, or an expression |
+
+- **`length`** is an integer, or an expression of the model's
+  **time-independent** parameters, evaluated for each component. It may only
+  use numbers, parameters, `+ - * /`, parentheses, `max`, `min`, `floor`,
+  `ceil`, `round` and `abs`: no variable, port field, time or scenario
+  operator. Its parameters must be declared `time-dependent: false`. They may
+  be scenario-dependent: sequential mode solves one scenario at a time, so the
+  length is evaluated per scenario. `round` rounds half to even (`round(2.5)`
+  is 2), as everywhere else in GemsPy; a result within `1e-9` of an integer
+  counts as that integer (`(0.1 + 0.2) * 10`, which is 3.0000000000000004 in
+  floating point, is 3).
+- **Unlisted variables** keep `resolution.carry-over-length`. To leave a
+  variable free, list it with `length: 0`.
+- **What is fixed** is unchanged: the variable's leading timesteps of every
+  block but the first, counted from the earliest timestep shared with the
+  previous block. It is still not an initial condition: a `t-1` at the block's
+  first timestep follows `out-of-bounds-processing`.
+- **Time-independent** variables are never carried over, and cannot be listed.
+
+Checks:
+
+| When | Check |
+|---|---|
+| Loading `optim-config.yml` | `carry-over` is rejected in any mode but `sequential-subproblems`; integer lengths satisfy `0 <= length <= block-overlap`; a variable is listed at most once per model, also across several `models[]` entries for the same model |
+| `validate_optim_config()` | the model exists in the system; the variable exists and is time-dependent; the expression parses and only uses what is allowed |
+| Before the first block is solved | every evaluated length is a finite integer in `[0, block-overlap]`, for every component and scenario (a value that is not finite anywhere in the expression, such as a division by zero, is reported, even inside `min` or `max`); parameter data is checked against the model first, as when a block is built; the error names the model, the variables sharing that length, the component and, for a length that depends on the scenario, the scenario. The first 20 errors are listed, the others counted |
+
+!!! warning
+    `carry-over` does not change the thermal heuristics, which are computed per
+    block without knowledge of the fixed values: with `integer-strategy:
+    heuristic`, longer lengths make it more likely that a heuristic bound
+    contradicts a fixed value and makes a block infeasible (see
+    [#340](https://github.com/AntaresSimulatorTeam/GemsPy/issues/340) and
+    [#268](https://github.com/AntaresSimulatorTeam/GemsPy/issues/268)).
+
+!!! note
+    Time shifts in variable **bounds** (e.g. an upper bound reading `[t-1]`)
+    still wrap around the block: `out-of-bounds-processing` covers constraints
+    only.
 
 ### `model-decomposition`
 
