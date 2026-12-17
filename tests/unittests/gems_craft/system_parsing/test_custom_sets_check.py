@@ -77,6 +77,18 @@ _CASES = {
         _LIB,
         "duplicate elements",
     ),
+    "global set instantiated twice": (
+        {"global_sets": "[{id: fuel, elements: [gas]}, {id: fuel, elements: [coal]}]"},
+        _LIB,
+        "instantiated twice",
+    ),
+    "local set instantiated twice": (
+        {
+            "local_sets": "[{id: segment, elements: 0..2}, {id: segment, elements: 0..1}]"
+        },
+        _LIB,
+        "instantiated twice",
+    ),
     "pipe in element": (
         {"global_sets": "[{id: fuel, elements: [gas, 'co|al']}]"},
         _LIB,

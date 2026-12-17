@@ -343,7 +343,7 @@ def _check_index_amounts(model: "Model") -> None:
                 ):
                     if value is not None:
                         prefix = f"Model '{model.id}', {where}: the {kind} '{print_expr(value)}'"
-                        _check_index_amount(prefix, value, provider)
+                        _check_index_amount(prefix, value, provider, where)
                 continue
             if not isinstance(node, (TimeShiftNode, TimeEvalNode, TimeSumNode)):
                 continue
@@ -351,26 +351,28 @@ def _check_index_amounts(model: "Model") -> None:
             amount_kind = f"{kind} bound" if isinstance(node, TimeSumNode) else kind
             for shown, value in _index_amounts(node):
                 prefix = f"Model '{model.id}', {where}: the {amount_kind} '{print_expr(shown)}'"
-                _check_index_amount(prefix, value, provider)
+                _check_index_amount(prefix, value, provider, where)
             prefix = f"Model '{model.id}', {where}: the {kind} of '{print_expr(node.operand)}'"
-            _check_time_operand(prefix, node.operand, provider)
+            _check_time_operand(prefix, node.operand, provider, where)
 
 
 def _check_time_operand(
-    prefix: str, operand: ExpressionNode, provider: IndexingStructureProvider
+    prefix: str,
+    operand: ExpressionNode,
+    provider: IndexingStructureProvider,
+    where: str,
 ) -> None:
-    # The structure of a port field is known once the system is resolved.
-    if any(
-        isinstance(n, (PortFieldNode, PortFieldAggregatorNode))
-        for n in _iter_nodes(operand)
-    ):
-        return
-    if not compute_indexation(operand, provider).time:
+    structure = _safe_indexation(operand, provider, where)
+    # None: the structure is known once ports are resolved.
+    if structure is not None and not structure.time:
         raise ValueError(f"{prefix} reads an expression that does not depend on time.")
 
 
 def _check_index_amount(
-    prefix: str, value: ExpressionNode, provider: IndexingStructureProvider
+    prefix: str,
+    value: ExpressionNode,
+    provider: IndexingStructureProvider,
+    where: str,
 ) -> None:
     """The variable, port field and time operator checks are only reachable from
     the Python API: the grammar already rejects them in YAML libraries."""
@@ -382,7 +384,8 @@ def _check_index_amount(
     time_operators = (TimeShiftNode, TimeEvalNode, TimeSumNode, AllTimeSumNode)
     if any(isinstance(n, time_operators) for n in nodes):
         raise ValueError(f"{prefix} cannot contain a time operator.")
-    if not compute_indexation(value, provider).time:
+    structure = _safe_indexation(value, provider, where)
+    if structure is None or not structure.time:
         return
     names = sorted(
         {

@@ -9,7 +9,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-from typing import Dict, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set
 
 from gems_craft.expression import ExpressionNode, literal
 from gems_craft.expression.degree import is_linear
@@ -56,6 +56,7 @@ def resolve_library(
      - parses expressions and resolves references to variables/params
     """
     yaml_lib_dict = dict((l.id, l) for l in input_libs)
+    _check_unique_global_sets(yaml_lib_dict.values(), preloaded_libs or [])
 
     preloaded_port_types = {}
     if preloaded_libs:
@@ -108,6 +109,23 @@ def resolve_library(
     return output_lib_dict
 
 
+def _check_unique_global_sets(
+    input_libs: Iterable[LibrarySchema], preloaded_libs: Iterable[Library]
+) -> None:
+    """A global set is declared by a single library; others use it by depending
+    on that library."""
+    # The sets of a preloaded library include those of its dependencies.
+    owners = {set_id: lib.id for lib in preloaded_libs for set_id in lib.sets}
+    for lib in input_libs:
+        for s in lib.sets:
+            if s.id in owners:
+                raise ValueError(
+                    f"Global set '{s.id}' is defined twice "
+                    f"(libraries '{owners[s.id]}' and '{lib.id}')."
+                )
+            owners[s.id] = lib.id
+
+
 def _add_preloaded_port_types_to_current_lib(
     preloaded_port_types: dict[str, PortType], current_lib: Library
 ) -> None:
@@ -154,10 +172,7 @@ def _resolve_lib(
         )
     current_lib.port_types.update(port_types_dict)
 
-    own_sets = {s.id for s in cur_yaml_lib.sets}
-    if current_lib.sets & own_sets:
-        raise Exception(f"Set(s): {current_lib.sets & own_sets} is(are) defined twice.")
-    current_lib.sets.update(own_sets)
+    current_lib.sets.update(s.id for s in cur_yaml_lib.sets)
 
     cur_yaml_lib_model_ids = [model.id for model in cur_yaml_lib.models]
     for id in cur_yaml_lib_model_ids:
@@ -221,7 +236,13 @@ def _resolve_model(
     library_id: str,
     visible_global_sets: Set[str],
 ) -> Model:
-    local_set_ids = {s.id for s in input_model.sets}
+    local_set_ids: Set[str] = set()
+    for s in input_model.sets:
+        if s.id in local_set_ids:
+            raise ValueError(
+                f"Local set '{s.id}' is defined twice in model '{input_model.id}'."
+            )
+        local_set_ids.add(s.id)
     collision = local_set_ids & visible_global_sets
     if collision:
         raise ValueError(

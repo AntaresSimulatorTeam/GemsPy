@@ -73,7 +73,7 @@ class IndexingStructureProvider(ABC):
 
 
 @dataclass(frozen=True)
-class TimeScenarioIndexingVisitor(ExpressionVisitor[IndexingStructure]):
+class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
     """
     Computes the time, scenario and custom-set dimensions an expression varies over.
     Raises IndexingUsageError when a set index targets a set the operand is not
@@ -127,38 +127,37 @@ class TimeScenarioIndexingVisitor(ExpressionVisitor[IndexingStructure]):
         operand = visit(node.operand, self)
         if not operand.time:  # the same value at every time step
             return operand
-        # The operand is read at t + shift: the shift brings its scenario dependency.
-        return operand | IndexingStructure(False, visit(node.time_shift, self).scenario)
+        # The operand is read at t + shift: the shift brings its scenario and set
+        # dependencies.
+        shift = visit(node.time_shift, self)
+        return operand | IndexingStructure(False, shift.scenario, shift.sets)
 
     def time_eval(self, node: TimeEvalNode) -> IndexingStructure:
         operand = visit(node.operand, self)
         if not operand.time:  # the same value at every time step
             return operand
         # The index is time-independent (checked when the model is created): it
-        # removes the time dimension and can only add a scenario dependency.
+        # removes the time dimension and can only add scenario and set dependencies.
         index = visit(node.eval_time, self)
         return IndexingStructure(False, operand.scenario, operand.sets) | index
 
     def time_sum(self, node: TimeSumNode) -> IndexingStructure:
         # Bounds are time-independent (checked when the model is created), so
-        # they can only add a scenario dependency.
+        # they can only add scenario and set dependencies.
         bounds = (node.from_time, node.to_time)
         relative = [isinstance(bound, RelativeTimeNode) for bound in bounds]
         operand = visit(node.operand, self)
-        scenario = operand.scenario or any(
-            visit(
-                bound.offset if isinstance(bound, RelativeTimeNode) else bound, self
-            ).scenario
-            for bound in bounds
-        )
-        sets = operand.sets
         if all(relative):
-            return IndexingStructure(
-                operand.time, scenario, sets
-            )  # window moves with t
-        if any(relative):
-            return IndexingStructure(True, scenario, sets)  # terms change with t
-        return IndexingStructure(False, scenario, sets)  # fixed window
+            time = operand.time  # window moves with t
+        else:
+            time = any(relative)  # terms change with t, or fixed window
+        result = IndexingStructure(time, operand.scenario, operand.sets)
+        for bound in bounds:
+            amount = visit(
+                bound.offset if isinstance(bound, RelativeTimeNode) else bound, self
+            )
+            result = result | IndexingStructure(False, amount.scenario, amount.sets)
+        return result
 
     def all_time_sum(self, node: AllTimeSumNode) -> IndexingStructure:
         inner = visit(node.operand, self)
@@ -245,4 +244,4 @@ class TimeScenarioIndexingVisitor(ExpressionVisitor[IndexingStructure]):
 def compute_indexation(
     expression: ExpressionNode, provider: IndexingStructureProvider
 ) -> IndexingStructure:
-    return visit(expression, TimeScenarioIndexingVisitor(provider))
+    return visit(expression, IndexingVisitor(provider))

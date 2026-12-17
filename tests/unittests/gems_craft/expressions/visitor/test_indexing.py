@@ -237,12 +237,13 @@ def test_time_sum_with_mixed_bounds_of_a_constant_depends_on_time() -> None:
 
 
 class NamedParameterProvider(StructureProvider):
-    """d varies in time only, p in scenario only."""
+    """d varies in time only, p in scenario only, f over the set 'fuel' only."""
 
     def get_parameter_structure(self, name: str) -> IndexingStructure:
         return {
             "d": IndexingStructure(True, False),
             "p": IndexingStructure(False, True),
+            "f": IndexingStructure(False, False, frozenset({"fuel"})),
         }[name]
 
 
@@ -279,6 +280,22 @@ def test_time_sum_with_scenario_dependent_bound_depends_on_scenario(
         # d read at a time step per scenario
         pytest.param(
             param("d").eval(param("p")), IndexingStructure(False, True), id="index"
+        ),
+        # one delay, or one window, per fuel
+        pytest.param(
+            param("d").shift(-param("f")),
+            IndexingStructure(True, False, frozenset({"fuel"})),
+            id="shift-per-set-element",
+        ),
+        pytest.param(
+            param("d").time_sum_between(0, param("f")),
+            IndexingStructure(False, False, frozenset({"fuel"})),
+            id="sum-bound-per-set-element",
+        ),
+        pytest.param(
+            param("d").time_sum_between(relative_time(-param("f")), relative_time(0)),
+            IndexingStructure(True, False, frozenset({"fuel"})),
+            id="relative-sum-bound-per-set-element",
         ),
     ],
 )
