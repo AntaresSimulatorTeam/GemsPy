@@ -10,8 +10,8 @@
 #
 # This file is part of the Antares project.
 
-"""A time shift, time index or time sum bound must be time-independent and
-contain no variable, port field or time operator, and a time shift, time index
+"""A time shift, time index, time sum bound or set index must be time-independent
+and contain no variable, port field or time operator, and a time shift, time index
 or time sum with bounds must apply to an expression that depends on time,
 checked when the model is created (here through the Python API)."""
 
@@ -33,6 +33,7 @@ from gems_craft.model import Constraint, Model, float_parameter, float_variable,
 TIME_DEPENDENT = IndexingStructure(True, False)
 CONSTANT = IndexingStructure(False, False)
 SCENARIO_DEPENDENT = IndexingStructure(False, True)
+INDEXED_BY_FUEL = IndexingStructure(True, True, frozenset({"fuel"}))
 
 _DOES_NOT_DEPEND_ON_TIME = "reads an expression that does not depend on time."
 
@@ -55,6 +56,7 @@ def _model(
             float_variable("x"),
             float_variable("y", upper_bound=upper_bound),
             float_variable("z", structure=CONSTANT),
+            float_variable("w", structure=INDEXED_BY_FUEL),
         ],
         constraints=(
             [Constraint("c0", constraint <= 10)] if constraint is not None else None
@@ -110,6 +112,18 @@ def test_valid_time_operators_are_accepted(expr: ExpressionNode) -> None:
             "the time index 'k' depends on time, but must be time-independent. "
             "Declare 'k' with `time-dependent: false`.",
             id="index",
+        ),
+        pytest.param(
+            var("w").set_index("fuel", position=param("k")),
+            "the set index 'k' depends on time, but must be time-independent. "
+            "Declare 'k' with `time-dependent: false`.",
+            id="set-index",
+        ),
+        pytest.param(
+            var("w").set_index("fuel", relative_shift=param("k")),
+            "the set shift 'k' depends on time, but must be time-independent. "
+            "Declare 'k' with `time-dependent: false`.",
+            id="set-shift",
         ),
         pytest.param(
             var("x").time_sum_between(0, var("y")),

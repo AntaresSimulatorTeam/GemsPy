@@ -78,7 +78,7 @@ _CASES = {
     ),
     "set position depending on the indexed set": (
         _model_lib(
-            "parameters: [{id: a, indexed-by: [fuel]}], "
+            "parameters: [{id: a, time-dependent: false, indexed-by: [fuel]}], "
             "variables: [{id: x, indexed-by: [fuel]}], "
             "constraints: [{id: c, expression: 'x[fuel=a] <= 0'}]",
             _FUEL,
@@ -87,7 +87,7 @@ _CASES = {
     ),
     "set shift depending on the indexed set": (
         _model_lib(
-            "parameters: [{id: a, indexed-by: [fuel]}], "
+            "parameters: [{id: a, time-dependent: false, indexed-by: [fuel]}], "
             "variables: [{id: x, indexed-by: [fuel]}], "
             "constraints: [{id: c, expression: 'x[fuel+a] <= 0'}]",
             _FUEL,
@@ -96,7 +96,7 @@ _CASES = {
     ),
     "variable bound with a set position depending on the indexed set": (
         _model_lib(
-            "parameters: [{id: a, indexed-by: [fuel]}, {id: cap, indexed-by: [fuel]}], "
+            "parameters: [{id: a, time-dependent: false, indexed-by: [fuel]}, {id: cap, indexed-by: [fuel]}], "
             "variables: [{id: x, indexed-by: [fuel], upper-bound: 'cap[fuel=a]'}]",
             _FUEL,
         ),
@@ -104,7 +104,7 @@ _CASES = {
     ),
     "set position depending on another set": (
         _model_lib(
-            "sets: [{id: segment}], parameters: [{id: a, indexed-by: [segment]}], "
+            "sets: [{id: segment}], parameters: [{id: a, time-dependent: false, indexed-by: [segment]}], "
             "variables: [{id: x, indexed-by: [fuel]}], "
             "constraints: [{id: c, expression: 'x[fuel=a] <= 0'}]",
             _FUEL,
@@ -113,7 +113,7 @@ _CASES = {
     ),
     "set position independent of any set": (
         _model_lib(
-            "parameters: [{id: a}], variables: [{id: x, indexed-by: [fuel]}], "
+            "parameters: [{id: a, time-dependent: false}], variables: [{id: x, indexed-by: [fuel]}], "
             "constraints: [{id: c, expression: 'x[fuel=a] <= 0'}]",
             _FUEL,
         ),

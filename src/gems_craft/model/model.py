@@ -308,10 +308,10 @@ _TIME_OPERATOR_KINDS = {
 }
 
 
-def _time_amounts(
+def _index_amounts(
     node: TimeShiftNode | TimeEvalNode | TimeSumNode,
 ) -> Iterator[Tuple[ExpressionNode, ExpressionNode]]:
-    """The time amounts of a time operator: (expression shown, amount)."""
+    """The index amounts of a time operator: (expression shown, amount)."""
     if isinstance(node, TimeShiftNode):
         yield node.time_shift, node.time_shift
     elif isinstance(node, TimeEvalNode):
@@ -322,12 +322,13 @@ def _time_amounts(
             yield bound, value
 
 
-def _check_time_amounts(model: "Model") -> None:
-    """A time shift, time index or time sum bound (an absolute bound, or the
-    offset of a bound relative to ``t``) must be time-independent and contain
-    no variable, port field or time operator. A time shift, time index or time
-    sum with bounds must apply to an expression that depends on time (``sum(y)``
-    need not). This depends on the declared structure only, not on the data."""
+def _check_index_amounts(model: "Model") -> None:
+    """A time shift, time index, time sum bound (an absolute bound, or the
+    offset of a bound relative to ``t``), set index (``x[fuel=a]``) or set shift
+    (``x[fuel+a]``) must be time-independent and contain no variable, port field
+    or time operator. A time shift, time index or time sum with bounds must
+    apply to an expression that depends on time (``sum(y)`` need not). This
+    depends on the declared structure only, not on the data."""
     provider = _make_structure_provider(
         model.parameters,
         model.variables,
@@ -335,13 +336,22 @@ def _check_time_amounts(model: "Model") -> None:
     )
     for where, expr in _model_expressions(model):
         for node in _iter_nodes(expr):
+            if isinstance(node, SetIndexNode):
+                for kind, value in (
+                    ("set index", node.position),
+                    ("set shift", node.relative_shift),
+                ):
+                    if value is not None:
+                        prefix = f"Model '{model.id}', {where}: the {kind} '{print_expr(value)}'"
+                        _check_index_amount(prefix, value, provider)
+                continue
             if not isinstance(node, (TimeShiftNode, TimeEvalNode, TimeSumNode)):
                 continue
             kind = _TIME_OPERATOR_KINDS[type(node)]
             amount_kind = f"{kind} bound" if isinstance(node, TimeSumNode) else kind
-            for shown, value in _time_amounts(node):
+            for shown, value in _index_amounts(node):
                 prefix = f"Model '{model.id}', {where}: the {amount_kind} '{print_expr(shown)}'"
-                _check_time_amount(prefix, value, provider)
+                _check_index_amount(prefix, value, provider)
             prefix = f"Model '{model.id}', {where}: the {kind} of '{print_expr(node.operand)}'"
             _check_time_operand(prefix, node.operand, provider)
 
@@ -359,7 +369,7 @@ def _check_time_operand(
         raise ValueError(f"{prefix} reads an expression that does not depend on time.")
 
 
-def _check_time_amount(
+def _check_index_amount(
     prefix: str, value: ExpressionNode, provider: IndexingStructureProvider
 ) -> None:
     """The variable, port field and time operator checks are only reachable from
@@ -458,7 +468,7 @@ class Model:
     local_sets: FrozenSet[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
-        _check_time_amounts(self)
+        _check_index_amounts(self)
         # Validate each contribution if present
         if self.objective_contributions:
             for expr in self.objective_contributions.values():

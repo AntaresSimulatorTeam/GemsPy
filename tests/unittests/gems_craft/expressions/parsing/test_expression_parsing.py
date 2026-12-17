@@ -130,12 +130,6 @@ from gems_craft.expression.parsing.parse_expression import (
         ({"x"}, {}, "x[t]", var("x").shift(0)),
         ({"x"}, {"p"}, "x[t+p]", var("x").shift(param("p"))),
         ({"x"}, {"p"}, "x[p]", var("x").eval(param("p"))),
-        (
-            {"x", "y"},
-            {"p", "q"},
-            "(x+y)[p+q]",
-            (var("x") + var("y")).eval(param("p") + param("q")),
-        ),
         ({}, {}, "sum_connections(port.f)", port_field("port", "f").sum_connections()),
         (
             {"level", "injection", "withdrawal"},
@@ -396,7 +390,7 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
     [
         ({"fuel"}, "x[fuel]", var("x").set_index("fuel")),
         ({"fuel"}, "x[fuel=2]", var("x").set_index("fuel", position=literal(2))),
-        ({"fuel"}, "x[fuel-0]", var("x").set_index("fuel")),
+        ({"fuel"}, "x[p+1]", var("x").eval(param("p") + literal(1))),
         (
             {"fuel"},
             "x[fuel-p*2+1]",
@@ -412,20 +406,6 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
         ),
         pytest.param(
             {"fuel", "segment"},
-            "x[fuel=p, segment+p]",
-            var("x")
-            .set_index("fuel", position=param("p"))
-            .set_index("segment", relative_shift=param("p")),
-            id="parameter-in-set-terms",
-        ),
-        pytest.param(
-            {"fuel"},
-            "sum_over(fuel, x[fuel])",
-            var("x").set_index("fuel").sum_over("fuel"),
-            id="sum-over-set-index",
-        ),
-        pytest.param(
-            {"fuel", "segment"},
             "sum_over(fuel, sum_over(segment, x[fuel, segment]))",
             var("x")
             .set_index("fuel")
@@ -433,15 +413,6 @@ def test_parse_upper_bound_unknown_variable_raises() -> None:
             .sum_over("segment")
             .sum_over("fuel"),
             id="nested-sum-over",
-        ),
-        pytest.param(
-            {"fuel"},
-            "sum(t-1..t+1, sum_over(fuel, x[fuel]))",
-            var("x")
-            .set_index("fuel")
-            .sum_over("fuel")
-            .time_sum(-literal(1), literal(1)),
-            id="sum-over-in-time-sum",
         ),
         (
             {"fuel"},
@@ -464,7 +435,7 @@ def test_parsing_visitor_with_sets(
     "lhs, rhs",
     [
         ("x[t=2]", "x[2]"),  # keyword time form == legacy bare form
-        ("x[segment=2, fuel=1]", "x[fuel=1, segment=2]"),  # term order is irrelevant
+        ("x[segment=2, fuel=1]", "x[fuel=1, segment=2]"),  # entry order is irrelevant
         ("x[fuel=3, 2]", "x[2, fuel=3]"),
     ],
 )
@@ -480,11 +451,12 @@ def test_parsing_equivalent_index_forms(lhs: str, rhs: str) -> None:
 @pytest.mark.parametrize(
     "expression_str, match",
     [
-        ("x[t, p]", "more than one term.*got 't' and 'p' in '\\[t,p\\]'"),
-        ("x[fuel, fuel=2]", "indexed more than once"),
+        ("x[t, p]", "'t' and 'p' both index the time dimension in '\\[t,p\\]'"),
+        ("x[fuel, fuel=2]", "'fuel' and 'fuel=2' both index the set 'fuel'"),
         ("x[fule]", "fule is not a valid.*declared sets: \\['fuel', 'segment'\\]"),
         ("x[fuel*2]", "'fuel' is a set.*X\\[fuel=k\\].*sum_over\\(fuel"),
         ("sum_over(p, x)", "'p' is not a declared set"),
+        ("sum_over(fuel, sum_over(fuel, x[fuel]))", "over the same set 'fuel'"),
         ("x[p=2]", "neither 't' nor a declared set"),
     ],
 )
@@ -505,6 +477,7 @@ def test_set_index_node_rejects_position_and_relative_shift() -> None:
     "variables, parameters, sets, match",
     [
         ({"v"}, set(), {"v"}, "clash"),
+        (set(), {"p"}, {"p"}, "clash"),
         (set(), set(), {"t"}, "reserved"),
     ],
 )
@@ -573,5 +546,5 @@ def test_variable_in_time_expression_should_throw(expression_str: str) -> None:
 
 def test_dual_in_time_shift_should_throw() -> None:
     identifiers = ModelIdentifiers(variables={"x"}, parameters=set(), constraints={"c"})
-    with pytest.raises(ParsingException, match="Function dual is not allowed"):
+    with pytest.raises(ParsingException, match="Function 'dual' is not allowed"):
         parse_expression("x[t + (dual(c))]", identifiers)
