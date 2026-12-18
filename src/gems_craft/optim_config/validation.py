@@ -110,19 +110,16 @@ def _check_carry_over(
     checked against the overlap, before the first block is solved."""
     for variable_config in carry_over.variables:
         where = (
-            f"Carry-over of variable '{variable_config.id}' "
-            f"in model '{model_config_id}'"
+            f"Carry-over variable '{variable_config.id}' in model "
+            f"'{model_config_id}'"
         )
         variable = model.variables.get(variable_config.id)
         if variable is None:
-            errors.append(
-                f"Carry-over variable '{variable_config.id}' not found in model "
-                f"'{model_config_id}'"
-            )
+            errors.append(f"{where}: not found")
         elif not variable.structure.time:
             errors.append(
-                f"{where}: the variable is time-independent, and time-independent "
-                "variables are never carried over"
+                f"{where}: the variable is time-independent; only time-dependent "
+                "variables are carried over"
             )
         try:
             parse_carry_over_length(variable_config.length, model)
@@ -389,8 +386,7 @@ def validate_optim_config(
     - Heuristic inputs/outputs reference existing model parameters/variables with the
       time-dependence the heuristic function expects.
     - Carry-over variables exist and are time-dependent; their lengths parse
-      and only use literals, time-independent parameters and the allowed
-      operators and functions.
+      and only use what a length may use.
     - The scenario scope selects at least one scenario.
     - If ``scenario_builder`` is provided, every scenario index in
       ``config.scenario_scope.scenario_ids`` is defined for every scenario

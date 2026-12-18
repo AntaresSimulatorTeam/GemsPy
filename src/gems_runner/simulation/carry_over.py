@@ -32,7 +32,6 @@ import xarray as xr
 from gems_craft.expression.expression import (
     AbsNode,
     AdditionNode,
-    BinaryOperatorNode,
     CeilNode,
     DivisionNode,
     ExpressionNode,
@@ -44,10 +43,15 @@ from gems_craft.expression.expression import (
     NegationNode,
     ParameterNode,
     RoundNode,
-    UnaryOperatorNode,
 )
 from gems_craft.model.model import Model
-from gems_craft.optim_config.carry_over import CarryOverLength, parse_carry_over_length
+from gems_craft.optim_config.carry_over import (
+    BINARY_NODES,
+    N_ARY_NODES,
+    UNARY_NODES,
+    CarryOverLength,
+    parse_carry_over_length,
+)
 from gems_craft.optim_config.parsing import OptimConfig
 from gems_craft.study.study import Study
 from gems_craft.study.validation import check_data_requirements
@@ -96,7 +100,7 @@ def evaluate_carry_over_lengths(
 
     Each length must be an integer in ``[0, smallest overlap]``. Raises
     ``ValueError`` naming the model, variables, component and, for a length
-    that depends on the scenario, scenario of every length that is not.
+    that depends on the scenario, scenario of the first invalid lengths.
     """
     lengths: Dict[Tuple[str, str], xr.DataArray] = {}
     if not any(model.carry_over is not None for model in optim_config.models):
@@ -104,10 +108,8 @@ def evaluate_carry_over_lengths(
     # Lengths are read before the first block is built: check the data as the
     # builder would, so that a mismatch gets the builder's message.
     check_data_requirements(study)
-    errors = _Errors(
-        optim_config.resolution.smallest_overlap,
-        optim_config.resolution.smallest_overlap_label,
-    )
+    resolution = optim_config.resolution
+    errors = _Errors()
     for model_config in optim_config.models:
         if model_config.carry_over is None:
             continue
@@ -129,6 +131,8 @@ def evaluate_carry_over_lengths(
             values = _evaluate_length(parsed, reader)
             rounded = _check_lengths(
                 values,
+                resolution.smallest_overlap,
+                resolution.smallest_overlap_label,
                 errors,
                 _Location(
                     model_config.id,
@@ -138,18 +142,16 @@ def evaluate_carry_over_lengths(
                     length,
                 ),
             )
-            if parsed.scenario_dependent:
-                array = xr.DataArray(
-                    rounded,
-                    dims=["component", "scenario"],
-                    coords={"component": component_ids, "scenario": scenario_ids},
-                )
-            else:
-                array = xr.DataArray(
-                    rounded[:, 0],
-                    dims=["component"],
-                    coords={"component": component_ids},
-                )
+            array = xr.DataArray(
+                rounded,
+                dims=["component", "scenario"],
+                coords={"component": component_ids},
+            )
+            array = (
+                array.assign_coords(scenario=scenario_ids)
+                if parsed.scenario_dependent
+                else array.isel(scenario=0, drop=True)
+            )
             for variable_id in variable_ids:
                 lengths[(model_config.id, variable_id)] = array
     errors.raise_if_any()
@@ -213,25 +215,20 @@ def _evaluate(node: ExpressionNode, reader: _ParameterReader) -> np.ndarray:
     """Numpy evaluation of the nodes a length may use (checked by
     ``parse_carry_over_length``). ``round`` rounds half to even, as the
     problem builder does."""
-    node_type = type(node)
     if isinstance(node, LiteralNode):
-        return np.asarray(node.value, dtype=float)
+        return _nan_if_not_finite(np.asarray(node.value, dtype=float))
     if isinstance(node, ParameterNode):
         return reader.values(node.name)
-    if node_type in _UNARY_FUNCTIONS and isinstance(node, UnaryOperatorNode):
-        return _UNARY_FUNCTIONS[node_type](_evaluate(node.operand, reader))
-    if node_type in _BINARY_FUNCTIONS and isinstance(node, BinaryOperatorNode):
-        return _nan_if_not_finite(
-            _BINARY_FUNCTIONS[node_type](
-                _evaluate(node.left, reader), _evaluate(node.right, reader)
-            )
-        )
-    if node_type in _N_ARY_FUNCTIONS and isinstance(
-        node, (AdditionNode, MaxNode, MinNode)
-    ):
+    if isinstance(node, UNARY_NODES):
+        return _UNARY_FUNCTIONS[type(node)](_evaluate(node.operand, reader))
+    if isinstance(node, BINARY_NODES):
+        function = _BINARY_FUNCTIONS[type(node)]
+        left, right = _evaluate(node.left, reader), _evaluate(node.right, reader)
+        return _nan_if_not_finite(function(left, right))
+    if isinstance(node, N_ARY_NODES):
         operands = [_evaluate(operand, reader) for operand in node.operands]
-        return _nan_if_not_finite(reduce(_N_ARY_FUNCTIONS[node_type], operands))
-    raise TypeError(f"{node_type.__name__} cannot be in a carry-over length")
+        return _nan_if_not_finite(reduce(_N_ARY_FUNCTIONS[type(node)], operands))
+    raise TypeError(f"{type(node).__name__} cannot be in a carry-over length")
 
 
 def _nan_if_not_finite(values: np.ndarray) -> np.ndarray:
@@ -247,8 +244,8 @@ def _nan_if_not_finite(values: np.ndarray) -> np.ndarray:
     return values
 
 
-# The operators of gems_craft's UNARY_NODES, BINARY_NODES and N_ARY_NODES:
-# a test checks that they match.
+# One function per node of UNARY_NODES, BINARY_NODES and N_ARY_NODES: a test
+# checks that they match.
 _UNARY_FUNCTIONS: Dict[type, Callable[[np.ndarray], np.ndarray]] = {
     NegationNode: np.negative,
     FloorNode: np.floor,
@@ -292,46 +289,48 @@ class _Location:
 
 
 def _check_lengths(
-    values: np.ndarray, errors: "_Errors", location: _Location
+    values: np.ndarray,
+    bound: int,
+    bound_label: str,
+    errors: "_Errors",
+    location: _Location,
 ) -> np.ndarray:
     """*values* rounded to ``int32``, after adding to *errors* those that are
-    not finite, not integers, negative or above the bound of *errors*.
-
-    Few full-size temporaries: at 10k components and 1000 scenarios each one
-    is 80 MB."""
+    not finite, not integers, negative or above *bound*."""
+    # Written to keep few (component, scenario) float arrays alive at once:
+    # at 10k components and 1000 scenarios, each is 80 MB. `distance` is a
+    # new array (never *values*, which may be a parameter's cached values),
+    # then turned in place into the distance to the nearest integer.
     finite = np.isfinite(values)
-    # `work` is a copy: *values* may be a parameter's cached values.
-    work = np.where(finite, values, 0.0)
-    rounded = np.round(work)
-    # The distance to the nearest integer, computed in place.
-    np.subtract(work, rounded, out=work)
-    np.abs(work, out=work)
-    valid = np.less_equal(work, _TOLERANCE)
-    del work
+    distance = np.where(finite, values, 0.0)
+    rounded = np.round(distance)
+    np.subtract(distance, rounded, out=distance)
+    np.abs(distance, out=distance)
+    valid = distance <= _TOLERANCE
+    del distance
     valid &= finite
     valid &= rounded >= 0
-    valid &= rounded <= errors.bound
+    valid &= rounded <= bound
     if not valid.all():
         invalid_positions = np.argwhere(~valid)
         listed = invalid_positions[: errors.room]
         for row, column in listed:
             value = float(values[row, column])
             nearest = float(rounded[row, column])
+            where = location.describe(int(row), int(column))
             if not finite[row, column]:
-                problem = "which is not a finite number"
-            elif abs(value - nearest) > _TOLERANCE:
+                errors.add(f"{where} does not evaluate to a finite number")
+                continue
+            if abs(value - nearest) > _TOLERANCE:
                 problem = "which is not an integer"
             elif nearest < 0:
                 problem = "which is negative"
             else:
-                problem = f"which is more than {errors.bound_label}"
-            errors.add(
-                f"{location.describe(int(row), int(column))} evaluates to "
-                f"{_format(value)}, {problem}"
-            )
+                problem = f"which is more than {bound_label}"
+            errors.add(f"{where} evaluates to {_format(value)}, {problem}")
         errors.count_unlisted(len(invalid_positions) - len(listed))
     # Clipped so that the cast never overflows; any value clipped is an error.
-    np.clip(rounded, 0, errors.bound, out=rounded)
+    np.clip(rounded, 0, bound, out=rounded)
     return rounded.astype(_LENGTH_DTYPE)
 
 
@@ -343,12 +342,9 @@ def _format(value: float) -> str:
 
 
 class _Errors:
-    """The errors of lengths above *bound*, or otherwise invalid: the first in
-    full, the others only counted."""
+    """The first ``_MAX_LISTED_ERRORS`` errors in full, the others counted."""
 
-    def __init__(self, bound: int, bound_label: str) -> None:
-        self.bound = bound
-        self.bound_label = bound_label
+    def __init__(self) -> None:
         self._listed: List[str] = []
         self._unlisted = 0
 

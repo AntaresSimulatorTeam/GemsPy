@@ -87,15 +87,9 @@ class SimulationSession:
             self.study.database,
         )
         mode = self.optim_config.resolution.mode
-        # The lengths of models[].carry-over, evaluated before the first block
-        # is solved: a length that does not fit fails now rather than after
-        # hours of solving.
-        carry_over_lengths = (
-            evaluate_carry_over_lengths(
-                self.study, self.optim_config, self.scenario_ids
-            )
-            if mode == ResolutionMode.SEQUENTIAL_SUBPROBLEMS
-            else CarryOverLengthTable({})
+        # Fails before any solve if a carry-over length does not fit.
+        carry_over_lengths = evaluate_carry_over_lengths(
+            self.study, self.optim_config, self.scenario_ids
         )
         if mode == ResolutionMode.BENDERS_DECOMPOSITION:
             self._run_benders()
@@ -257,7 +251,7 @@ class SimulationSession:
                     block,
                     scenario_ids=[scenario_id],
                     initial_values=carry_over or None,
-                    carry_over_lengths=carry_over_lengths or None,
+                    carry_over_lengths=carry_over_lengths,
                 )
                 yield block_dataframe
                 # Written by the caller: not held during the next solve.
@@ -392,9 +386,8 @@ class SimulationSession:
         timestep is left out.
 
         The returned arrays keep a ``time`` dimension re-indexed to
-        ``0 .. window-1``, the window being *length* or that longest length,
-        so they align with the leading timesteps of the next block's
-        variables.  Only blocks followed by another one are extracted
+        ``0 .. n-1``, *n* being the extracted length, so they align with the
+        leading timesteps of the next block's variables.  Only blocks followed by another one are extracted
         from, and these all have ``block_length`` timesteps, so the window
         always fits in the solved block.
 

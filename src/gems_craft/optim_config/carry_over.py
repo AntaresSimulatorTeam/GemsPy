@@ -104,9 +104,8 @@ class CarryOverLength:
 def parse_carry_over_length(length: Union[int, str], model: "Model") -> CarryOverLength:
     """The parsed *length* of a variable of *model*: a literal for an integer.
 
-    Raises ``ValueError`` if the expression does not parse, or uses anything
-    but literals, time-independent parameters of *model*, ``+ - * /``,
-    ``max``, ``min``, ``floor``, ``ceil``, ``round`` and ``abs``.
+    Raises ``ValueError`` if the expression does not parse, or uses anything a
+    length may not use (see the module docstring).
     """
     if isinstance(length, int):
         return CarryOverLength(literal(length), frozenset(), False)

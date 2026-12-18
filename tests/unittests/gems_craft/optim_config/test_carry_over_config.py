@@ -15,6 +15,7 @@
 from pathlib import Path
 from typing import Any, Dict, List, Union
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -60,6 +61,8 @@ def _thermal_model() -> Model:
         variables=[
             float_variable("num_units_on", structure=IndexingStructure(True, True)),
             float_variable("capacity", structure=IndexingStructure(False, False)),
+            float_variable("generation", structure=IndexingStructure(True, False)),
+            float_variable("reserve", structure=IndexingStructure(False, True)),
         ],
     )
 
@@ -103,6 +106,14 @@ def test_length_must_be_an_integer_or_a_string(length: object) -> None:
         _config([{"id": "num_units_on", "length": length}])
 
 
+def test_numpy_integer_length_accepted() -> None:
+    config = _config([{"id": "num_units_on", "length": np.int64(3)}])
+    carry_over = config.models[0].carry_over
+    assert carry_over is not None
+    length = carry_over.variables[0].length
+    assert length == 3 and type(length) is int
+
+
 def test_negative_integer_length_rejected() -> None:
     with pytest.raises(ValidationError, match="'length' must be >= 0, got -1"):
         _config([{"id": "num_units_on", "length": -1}])
@@ -126,8 +137,28 @@ def test_variable_listed_twice_rejected() -> None:
         )
 
 
+def test_variable_listed_three_times_reported_once() -> None:
+    with pytest.raises(ValidationError) as error:
+        _config([{"id": "num_units_on", "length": 1}] * 3)
+    assert str(error.value).count("more than once") == 1
+
+
+def test_duplicate_and_too_long_lengths_reported_together() -> None:
+    with pytest.raises(ValidationError) as error:
+        _config(
+            [
+                {"id": "num_units_on", "length": 1},
+                {"id": "num_units_on", "length": 1},
+                {"id": "num_units_starting", "length": 99},
+            ]
+        )
+    message = str(error.value)
+    assert "lists 'num_units_on' more than once" in message
+    assert "variable 'num_units_starting': 'length' (99) must be <=" in message
+
+
 def test_unknown_key_rejected() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="lenght"):
         _config([{"id": "num_units_on", "length": 1, "lenght": 2}])
 
 
@@ -282,6 +313,10 @@ def test_allowed_expressions(length: str) -> None:
         ("max()", "max\\(\\) needs at least one argument"),
         ("min()", "min\\(\\) needs at least one argument"),
         ("lower_bound(num_units_on)", "a variable bound is not allowed"),
+        ("upper_bound(num_units_on)", "a variable bound is not allowed"),
+        ("min_up_duration[2]", "a time index is not allowed"),
+        ("min_up_duration >= 1", "a comparison is not allowed"),
+        ("sum_connections(port.field)", "a port field sum is not allowed"),
         ("reduced_cost(num_units_on)", "a solver output is not allowed"),
     ],
 )
@@ -317,17 +352,34 @@ def test_validation_reports_every_carry_over_error() -> None:
     with pytest.raises(ValueError) as error:
         validate_optim_config(config, _system())
     message = str(error.value)
-    assert "Carry-over variable 'missing_variable' not found in model 'thermal'" in (
+    assert "Carry-over variable 'missing_variable' in model 'thermal': not found" in (
         message
     )
     assert (
-        "Carry-over of variable 'capacity' in model 'thermal': the variable is "
+        "Carry-over variable 'capacity' in model 'thermal': the variable is "
         "time-independent" in message
     )
     assert (
-        "Carry-over of variable 'num_units_on' in model 'thermal': 'length' "
+        "Carry-over variable 'num_units_on' in model 'thermal': 'length' "
         "'p_max': parameter 'p_max' must be declared 'time-dependent: false'" in message
     )
+
+
+def test_time_dependent_scenario_independent_variable_accepted() -> None:
+    validate_optim_config(_config([{"id": "generation", "length": 1}]), _system())
+
+
+def test_time_independent_scenario_dependent_variable_rejected() -> None:
+    with pytest.raises(ValueError, match="'reserve' .*: the variable is time-indep"):
+        validate_optim_config(_config([{"id": "reserve", "length": 1}]), _system())
+
+
+def test_length_of_unknown_variable_still_checked() -> None:
+    with pytest.raises(ValueError) as error:
+        validate_optim_config(_config([{"id": "nope", "length": "unknown"}]), _system())
+    message = str(error.value)
+    assert "'nope' in model 'thermal': not found" in message
+    assert "'nope' in model 'thermal': 'length' 'unknown' does not parse" in message
 
 
 def test_carry_over_of_unknown_model_reported() -> None:

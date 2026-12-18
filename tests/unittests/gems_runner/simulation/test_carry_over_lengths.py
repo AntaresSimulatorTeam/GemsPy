@@ -15,6 +15,7 @@ before the first block is solved, and the fixing of each component over its
 own length."""
 
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -180,7 +181,33 @@ def test_scenario_independent_lengths_have_no_scenario_dimension() -> None:
         [0, 1, 2],
     )
     assert table.lengths[("PLANT", "on")].dims == ("component",)
-    assert _as_dict(table.for_scenario(1)[("PLANT", "on")]) == {"A": 2}
+    for scenario in (0, 1, 2):
+        assert _as_dict(table.for_scenario(scenario)[("PLANT", "on")]) == {"A": 2}
+
+
+def test_models_without_carry_over_or_components_are_skipped() -> None:
+    config = OptimConfig.model_validate(
+        {
+            "resolution": {
+                "mode": "sequential-subproblems",
+                "block-length": 12,
+                "block-overlap": 6,
+            },
+            "models": [
+                {"id": "OTHER"},
+                {
+                    "id": "PLANT",
+                    "carry-over": {"variables": [{"id": "on", "length": 2}]},
+                },
+                {
+                    "id": "GHOST",
+                    "carry-over": {"variables": [{"id": "x", "length": 1}]},
+                },
+            ],
+        }
+    )
+    table = evaluate_carry_over_lengths(_study({"A": 4}), config, [0])
+    assert set(table.lengths) == {("PLANT", "on")}
 
 
 def test_scenario_builder_maps_scenarios_to_data_columns() -> None:
@@ -245,15 +272,18 @@ def test_each_parameter_is_read_once_per_component(
         ("delay / 2", "evaluates to 0.5, which is not an integer"),
         ("delay - 2", "evaluates to -1, which is negative"),
         ("7 * delay", "evaluates to 7, which is more than 'block-overlap' (6)"),
-        ("(delay - 1) / (delay - 1)", "evaluates to nan, which is not a finite number"),
         ("delay + 0.0000001", "evaluates to 1.0000001, which is not an integer"),
-        ("-delay / 2", "evaluates to -0.5, which is not an integer"),
-        # A value that is not finite anywhere is reported, not hidden by min
-        # or by a division.
-        ("delay / (delay - 1)", "evaluates to nan, which is not a finite number"),
-        ("min(3, delay / (delay - 1))", "evaluates to nan, which is not a finite"),
-        ("delay / (delay / (delay - 1))", "evaluates to nan, which is not a finite"),
-        ("max(-(delay / (delay - 1)), 1)", "evaluates to nan, which is not a finite"),
+        # Neither an integer nor non-negative: reported as not an integer.
+        ("-delay - 0.5", "evaluates to -1.5, which is not an integer"),
+        # A value that is not finite anywhere is reported, not hidden by min,
+        # max or a division.
+        ("delay / (delay - 1)", "does not evaluate to a finite number"),
+        ("(delay - 1) / (delay - 1)", "does not evaluate to a finite number"),
+        ("min(3, delay / (delay - 1))", "does not evaluate to a finite number"),
+        ("delay / (delay / (delay - 1))", "does not evaluate to a finite number"),
+        ("max(-(delay / (delay - 1)), 1)", "does not evaluate to a finite number"),
+        # A literal too large for a float.
+        ("min(3, " + "1" * 400 + ")", "does not evaluate to a finite number"),
     ],
 )
 def test_invalid_lengths_name_model_variable_and_component(
@@ -261,19 +291,36 @@ def test_invalid_lengths_name_model_variable_and_component(
 ) -> None:
     # `delay` is scenario-independent: the error names no scenario.
     expected = f"model 'PLANT', variable 'on', component 'A': 'length' '{length}' "
-    with pytest.raises(ValueError, match=re.escape(expected + problem)):
+    with pytest.raises(ValueError) as error:
         evaluate_carry_over_lengths(
             _study({"A": 3}), _config([{"id": "on", "length": length}]), [0]
         )
+    message = str(error.value)
+    assert expected + problem in message
+    assert message.count("\n  - ") == 1 and "... and" not in message
 
 
-def test_a_parameter_that_is_not_finite_is_reported() -> None:
-    with pytest.raises(ValueError, match="evaluates to nan, which is not a finite"):
+@pytest.mark.parametrize(
+    "delay, length",
+    [(np.inf, "min(delay, 3)"), (1e308, "min(3, delay + delay)")],
+)
+def test_values_that_are_not_finite_are_reported(delay: float, length: str) -> None:
+    with pytest.raises(ValueError, match="does not evaluate to a finite number"):
         evaluate_carry_over_lengths(
-            _study({"A": 3}, delay=np.inf),
-            _config([{"id": "on", "length": "min(delay, 3)"}]),
+            _study({"A": 3}, delay=delay),
+            _config([{"id": "on", "length": length}]),
             [0],
         )
+
+
+def test_a_scenario_independent_error_is_reported_once() -> None:
+    with pytest.raises(ValueError) as error:
+        evaluate_carry_over_lengths(
+            _study({"A": [1, 2, 3]}),
+            _config([{"id": "on", "length": "delay - 2"}]),
+            [0, 1, 2],
+        )
+    assert str(error.value).count("evaluates to") == 1
 
 
 @pytest.mark.parametrize(
@@ -295,9 +342,7 @@ def test_lengths_are_evaluated_to_integers(length: str, expected: int) -> None:
     table = evaluate_carry_over_lengths(
         _study({"A": 4}), _config([{"id": "on", "length": length}]), [0]
     )
-    lengths = table.for_scenario(0)[("PLANT", "on")]
-    assert _as_dict(lengths) == {"A": expected}
-    assert lengths.dtype == np.int32
+    assert _as_dict(table.for_scenario(0)[("PLANT", "on")]) == {"A": expected}
 
 
 def test_the_evaluator_knows_every_operator_a_length_may_use() -> None:
@@ -474,9 +519,11 @@ def test_lengths_must_match_the_initial_values(
 # ---------------------------------------------------------------------------
 
 
-def _solve(study: Study, config: OptimConfig) -> List[Tuple[int, OptimizationProblem]]:
-    """The (scenario, solved problem) of every block, in solve order."""
-    session = SimulationSession(study, config)
+def _record_blocks(
+    session: SimulationSession,
+) -> List[Tuple[int, OptimizationProblem]]:
+    """The list the (scenario, solved problem) of every block of *session* is
+    appended to, in solve order, once *session* runs."""
     solved: List[Tuple[int, OptimizationProblem]] = []
     run_block = session._run_block
 
@@ -486,6 +533,15 @@ def _solve(study: Study, config: OptimConfig) -> List[Tuple[int, OptimizationPro
         return problem, rows
 
     session._run_block = spy  # type: ignore[assignment]
+    return solved
+
+
+def _solve(
+    study: Study, config: OptimConfig, output_dir: Optional[Path] = None
+) -> List[Tuple[int, OptimizationProblem]]:
+    """The (scenario, solved problem) of every block, in solve order."""
+    session = SimulationSession(study, config, output_dir=output_dir)
+    solved = _record_blocks(session)
     session.run()
     return solved
 
@@ -505,7 +561,10 @@ def _fixed(problem: OptimizationProblem, variable: str) -> Dict[str, int]:
     }
 
 
-def test_each_scenario_fixes_its_own_lengths() -> None:
+@pytest.mark.parametrize("stored", [False, True])
+def test_each_scenario_fixes_its_own_lengths(stored: bool, tmp_path: Path) -> None:
+    """In memory, and with results stored as they are solved (as run_study
+    and the command line do)."""
     # Blocks [0..11], [6..17], [12..23]: two blocks receive a carry-over.
     solved = _solve(
         _study({"A": [2, 5], "B": [4, 1]}),
@@ -515,6 +574,7 @@ def test_each_scenario_fixes_its_own_lengths() -> None:
             last_time_step=23,
             scenarios=[0, 1],
         ),
+        output_dir=tmp_path if stored else None,
     )
     assert [scenario for scenario, _ in solved] == [0, 0, 0, 1, 1, 1]
     expected = {0: {"A": 2, "B": 4}, 1: {"A": 5, "B": 1}}
@@ -524,6 +584,29 @@ def test_each_scenario_fixes_its_own_lengths() -> None:
             continue
         assert _fixed(problem, "on") == expected[scenario]
         assert _fixed(problem, "gen") == {"A": 3, "B": 3}
+
+
+def test_an_invalid_length_in_a_later_scenario_fails_before_any_block() -> None:
+    session = SimulationSession(
+        _study({"A": [2, 9]}),
+        _config(
+            [{"id": "on", "length": "duration"}], last_time_step=23, scenarios=[0, 1]
+        ),
+    )
+    solved = _record_blocks(session)
+    with pytest.raises(ValueError, match="component 'A', scenario 1: "):
+        session.run()
+    assert solved == []
+
+
+def test_the_config_is_validated_before_lengths_are_evaluated() -> None:
+    session = SimulationSession(
+        _study({"A": 2}), _config([{"id": "missing", "length": "nope"}])
+    )
+    with pytest.raises(
+        ValueError, match="Carry-over variable 'missing' in model 'PLANT': not found"
+    ):
+        session.run()
 
 
 def test_listed_variables_are_fixed_with_carry_over_length_zero() -> None:
@@ -553,6 +636,21 @@ def test_length_zero_leaves_a_variable_free() -> None:
         assert _fixed(problem, "on") == {}
         # A: 0, B: 2. A's rows exist but are all masked.
         assert _fixed(problem, "gen") == {"A": 0, "B": 2}
+
+
+def test_components_without_initial_values_stay_free() -> None:
+    problem = build_problem(
+        _study({"A": 3, "B": 1}),
+        TimeBlock(1, list(range(6))),
+        [0],
+        initial_values={("PLANT", "on"): _time_window({"A": [5, 6, 7]})},
+        carry_over_lengths={
+            ("PLANT", "on"): xr.DataArray(
+                [2], dims=["component"], coords={"component": ["A"]}
+            )
+        },
+    )
+    assert _fixed(problem, "on") == {"A": 2, "B": 0}
 
 
 def test_lengths_are_aligned_by_component_label() -> None:

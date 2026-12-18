@@ -12,9 +12,11 @@
 
 import re
 import warnings
+from collections import Counter
 from enum import Enum
+from numbers import Integral
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set, Union
 
 from pydantic import (
     Field,
@@ -148,16 +150,11 @@ class CarryOverVariableConfig(ModifiedBaseModel):
     @classmethod
     def _integer_or_expression(cls, value: object) -> object:
         # Pydantic would read `true` as 1 and `8.0` as 8: neither is a length.
-        if isinstance(value, bool) or not isinstance(value, (int, str)):
+        if isinstance(value, bool) or not isinstance(value, (Integral, str)):
             raise ValueError(
                 f"'length' must be an integer or an expression, got {value!r}"
             )
-        return value
-
-    @field_validator("length")
-    @classmethod
-    def _non_negative(cls, value: Union[int, str]) -> Union[int, str]:
-        if isinstance(value, int) and value < 0:
+        if isinstance(value, Integral) and value < 0:
             raise ValueError(f"'length' must be >= 0, got {value}")
         if isinstance(value, str) and not value.strip():
             raise ValueError("'length' must not be empty")
@@ -257,15 +254,9 @@ class ResolutionConfig(ModifiedBaseModel):
 
     @property
     def smallest_overlap(self) -> int:
-        """The smallest number of timesteps that two consecutive blocks share:
-        the upper bound of every carry-over length (``carry-over-length`` and
-        the lengths of ``models[].carry-over``).
-
-        Every block starts ``block-length - block-overlap`` timesteps after the
-        previous one, so consecutive blocks always share ``block-overlap``
-        timesteps (the last block, cut at ``last-time-step``, is still longer
-        than the overlap). It only differs from ``block-overlap`` once the shift
-        between blocks can vary."""
+        """The fewest timesteps two consecutive blocks share: the bound of every
+        carry-over length. Equal to ``block-overlap`` while blocks are evenly
+        spaced."""
         return self.block_overlap
 
     @property
@@ -461,21 +452,17 @@ class OptimConfig(ModifiedBaseModel):
                 f"'{ResolutionMode.SEQUENTIAL_SUBPROBLEMS.value}', but mode is "
                 f"'{self.resolution.mode.value}'; remove it or switch mode"
             )
-        errors: List[str] = []
-        # A variable is listed at most once per model, within one `models[]`
-        # entry and across several entries for the same model.
-        listed: Set[Tuple[str, str]] = set()
-        repeated: List[Tuple[str, str]] = []
-        for model, carry_over in with_carry_over:
-            for variable in carry_over.variables:
-                key = (model.id, variable.id)
-                if key in listed and key not in repeated:
-                    repeated.append(key)
-                listed.add(key)
-        errors.extend(
-            f"model '{model_id}': 'carry-over' lists '{variable_id}' more than once"
-            for model_id, variable_id in repeated
+        # Once per model, across all the `models[]` entries of the model.
+        listings = Counter(
+            (model.id, variable.id)
+            for model, carry_over in with_carry_over
+            for variable in carry_over.variables
         )
+        errors = [
+            f"model '{model_id}': 'carry-over' lists '{variable_id}' more than once"
+            for (model_id, variable_id), count in listings.items()
+            if count > 1
+        ]
         bound = self.resolution.smallest_overlap
         errors.extend(
             f"model '{model.id}', variable '{variable.id}': 'length' "

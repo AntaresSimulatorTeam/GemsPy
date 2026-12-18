@@ -832,8 +832,11 @@ class _OptimizationProblemBuilder:
         if lengths is None:
             return None
         # Aligned by label: a model split across integer-strategy groups has
-        # its components in another order in the merged variable.
-        per_component = lengths.sel(component=window.coords["component"].values)
+        # its components in another order in the merged variable. A component
+        # without initial values, hence without a length, stays free.
+        per_component = lengths.reindex(
+            component=window.coords["component"].values, fill_value=0
+        )
         time_index = xr.DataArray(window.coords["time"].values, dims=["time"])
         return (time_index < per_component).broadcast_like(window.labels)
 
