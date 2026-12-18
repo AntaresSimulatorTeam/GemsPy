@@ -16,11 +16,12 @@ from collections import Counter
 from enum import Enum
 from numbers import Integral
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from pydantic import (
     Field,
     PrivateAttr,
+    StrictInt,
     ValidationError,
     field_validator,
     model_validator,
@@ -185,7 +186,17 @@ class ResolutionMode(str, Enum):
     BENDERS_DECOMPOSITION = "benders-decomposition"
 
 
-_SEQUENTIAL_ONLY_FIELDS = ("block_overlap", "carry_over_length")
+_SEQUENTIAL_ONLY_FIELDS = ("block_overlap", "carry_over_length", "block_schedule")
+
+
+class BlockScheduleConfig(ModifiedBaseModel):
+    """Where the blocks of sequential mode start: at every timestep ``t`` with
+    ``t mod period`` in ``starts``, anchored on absolute timestep 0. Used
+    instead of ``block-overlap``; ``check_block_schedule`` checks the
+    values."""
+
+    period: StrictInt
+    starts: List[StrictInt]
 
 
 class ResolutionConfig(ModifiedBaseModel):
@@ -193,6 +204,7 @@ class ResolutionConfig(ModifiedBaseModel):
     block_length: Optional[int] = None
     block_overlap: int = 0
     carry_over_length: Optional[int] = None
+    block_schedule: Optional[BlockScheduleConfig] = None
 
     @model_validator(mode="after")
     def _block_length_required_for_windowed_modes(self) -> "ResolutionConfig":
@@ -245,7 +257,12 @@ class ResolutionConfig(ModifiedBaseModel):
                 raise ValueError(
                     f"'carry-over-length' must be >= 0, got {self.carry_over_length}"
                 )
-            if self.carry_over_length > self.smallest_overlap:
+            # With a schedule, the bound needs a valid schedule:
+            # `check_block_schedule` checks both.
+            if (
+                self.block_schedule is None
+                and self.carry_over_length > self.smallest_overlap
+            ):
                 raise ValueError(
                     f"'carry-over-length' ({self.carry_over_length}) must be <= "
                     f"{self.smallest_overlap_label}"
@@ -253,17 +270,47 @@ class ResolutionConfig(ModifiedBaseModel):
         return self
 
     @property
+    def largest_schedule_gap(self) -> Tuple[int, int, int]:
+        """``(start, next start, gap)`` for the two consecutive starts of
+        ``block-schedule`` that are the furthest apart, from the last start to
+        the first one of the next period included. Needs a schedule that
+        passed ``check_block_schedule``."""
+        assert self.block_schedule is not None
+        period = self.block_schedule.period
+        starts = self.block_schedule.starts
+        nexts = starts[1:] + [starts[0] + period]
+        start, next_start = max(zip(starts, nexts), key=lambda pair: pair[1] - pair[0])
+        return start, next_start % period, next_start - start
+
+    @property
     def smallest_overlap(self) -> int:
         """The fewest timesteps two consecutive blocks share: the bound of every
-        carry-over length. Equal to ``block-overlap`` while blocks are evenly
-        spaced."""
-        return self.block_overlap
+        carry-over length. ``block-overlap`` while blocks are evenly spaced;
+        with ``block-schedule``, ``block-length`` minus the largest gap between
+        consecutive starts, whatever the time scope."""
+        if self.block_schedule is None:
+            return self.block_overlap
+        assert self.block_length is not None
+        return self.block_length - self.largest_schedule_gap[2]
 
     @property
     def smallest_overlap_label(self) -> str:
         """How errors name the smallest overlap: the setting it comes from and
         its value, e.g. ``'block-overlap' (12)``."""
-        return f"'block-overlap' ({self.smallest_overlap})"
+        if self.block_schedule is None:
+            return f"'block-overlap' ({self.smallest_overlap})"
+        return (
+            f"the smallest overlap of 'block-schedule' ({self.smallest_overlap}, "
+            f"{self.largest_schedule_gap_label})"
+        )
+
+    @property
+    def largest_schedule_gap_label(self) -> str:
+        """How errors name the two blocks of ``largest_schedule_gap``."""
+        start, next_start, _ = self.largest_schedule_gap
+        if start == next_start:
+            return "between consecutive blocks"
+        return f"between the blocks starting at {start} and {next_start}"
 
     @property
     def effective_carry_over_length(self) -> int:
@@ -463,6 +510,12 @@ class OptimConfig(ModifiedBaseModel):
             for (model_id, variable_id), count in listings.items()
             if count > 1
         ]
+        if self.resolution.block_schedule is not None:
+            # The bound needs a valid schedule: `check_block_schedule` checks
+            # these lengths.
+            if errors:
+                raise ValueError("; ".join(errors))
+            return self
         bound = self.resolution.smallest_overlap
         errors.extend(
             f"model '{model.id}', variable '{variable.id}': 'length' "
@@ -474,6 +527,74 @@ class OptimConfig(ModifiedBaseModel):
         if errors:
             raise ValueError("; ".join(errors))
         return self
+
+
+def check_block_schedule(config: OptimConfig, errors: List[str]) -> None:
+    """Append to *errors* what is wrong with ``resolution.block-schedule``, and
+    with the carry-over lengths it bounds. Mode compatibility is checked at
+    parsing, with the other sequential-only keys."""
+    resolution = config.resolution
+    schedule = resolution.block_schedule
+    if schedule is None or resolution.mode != ResolutionMode.SEQUENTIAL_SUBPROBLEMS:
+        return
+    if "block_overlap" in resolution.model_fields_set:
+        errors.append(
+            "'block-schedule' and 'block-overlap' cannot be combined: the "
+            "schedule sets the overlap of each block; remove 'block-overlap'"
+        )
+    period, starts = schedule.period, schedule.starts
+    if period < 1:
+        errors.append(f"'block-schedule': 'period' must be >= 1, got {period}")
+        return
+    if not starts:
+        errors.append("'block-schedule': 'starts' must not be empty")
+        return
+    valid = True
+    outside = [start for start in starts if not 0 <= start < period]
+    if outside:
+        errors.append(
+            f"'block-schedule': 'starts' must be in [0, {period}), got {outside}"
+        )
+        valid = False
+    for start, next_start in zip(starts, starts[1:]):
+        if start >= next_start:
+            errors.append(
+                f"'block-schedule': 'starts' must be strictly increasing, got "
+                f"{start} then {next_start}"
+            )
+            valid = False
+            break
+    if not valid:
+        return
+    block_length: int = resolution.block_length  # type: ignore[assignment]
+    gap = resolution.largest_schedule_gap[2]
+    if gap > block_length:
+        errors.append(
+            f"'block-schedule': {gap} timesteps "
+            f"{resolution.largest_schedule_gap_label}, more than 'block-length' "
+            f"({block_length}): some timesteps are in no block"
+        )
+        return
+    if resolution.carry_over_length is None:
+        errors.append(
+            "'carry-over-length' is required with 'block-schedule': fixing the "
+            "whole overlap would leave some blocks almost nothing to decide"
+        )
+    elif resolution.carry_over_length > resolution.smallest_overlap:
+        errors.append(
+            f"'carry-over-length' ({resolution.carry_over_length}) must be <= "
+            f"{resolution.smallest_overlap_label}"
+        )
+    # Expression lengths are checked once evaluated, before the first block.
+    errors.extend(
+        f"model '{model.id}', variable '{variable.id}': 'length' "
+        f"({variable.length}) must be <= {resolution.smallest_overlap_label}"
+        for model in config.models
+        if model.carry_over is not None
+        for variable in model.carry_over.variables
+        if isinstance(variable.length, int)
+        and variable.length > resolution.smallest_overlap
+    )
 
 
 def load_optim_config(config_path: Path) -> Optional[OptimConfig]:
@@ -488,5 +609,9 @@ def load_optim_config(config_path: Path) -> Optional[OptimConfig]:
             config = OptimConfig.model_validate(load_yaml(config_file))
     except ValidationError as e:
         raise ValueError(f"Invalid {config_path.stem}: {e}")
+    errors: List[str] = []
+    check_block_schedule(config, errors)
+    if errors:
+        raise ValueError(f"Invalid {config_path.stem}: " + "; ".join(errors))
 
     return config

@@ -192,7 +192,8 @@ optimisation subproblems.
 | `mode` | str | `"frontal"` | Resolution strategy (see below) |
 | `block-length` | int | — | Timesteps per window; required for windowed modes |
 | `block-overlap` | int | `0` | Sequential mode only (rejected in other modes): shared timesteps between consecutive blocks; must satisfy `0 <= block-overlap < block-length` |
-| `carry-over-length` | int | `block-overlap` | Sequential mode only (rejected in other modes): how many of the shared timesteps are pinned to the previous block's values, for every variable not listed in [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths); must satisfy `0 <= carry-over-length <= block-overlap` |
+| `carry-over-length` | int | `block-overlap` | Sequential mode only (rejected in other modes): how many of the shared timesteps are pinned to the previous block's values, for every variable not listed in [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths); must satisfy `0 <= carry-over-length <= block-overlap`; required with `block-schedule`, where the bound is the schedule's smallest overlap |
+| `block-schedule` | mapping | — | Sequential mode only (rejected in other modes), instead of `block-overlap`: blocks start at given timesteps of a repeating period; see [Uneven blocks](#uneven-blocks-block-schedule) |
 
 ### `frontal` (default)
 
@@ -302,6 +303,52 @@ capacity) are never carried over — nothing links their values across blocks, s
 each block sizes them independently.  Sequential mode is therefore not suited to
 investment problems; use `frontal` or `benders-decomposition` for those.
 
+#### Uneven blocks: `block-schedule`
+
+With `block-overlap`, blocks are evenly spaced. `block-schedule` starts them
+at chosen timesteps of a pattern that repeats, for example a series of
+auctions spread unevenly over the day:
+
+~~~ yaml
+resolution:
+  mode: sequential-subproblems
+  block-length: 36
+  block-schedule:
+    period: 24                 # the pattern repeats every 24 timesteps
+    starts: [10, 12, 15, 22]   # first timestep of each block within a period
+  carry-over-length: 4         # required with a schedule
+~~~
+
+| Key | Type | Description |
+|---|---|---|
+| `period` | int ≥ 1 | Number of timesteps after which the pattern repeats |
+| `starts` | list of int in `[0, period)` | First timestep of each block within a period, strictly increasing |
+
+- **Where blocks start.** A block starts at every absolute timestep `t`
+  (counted from 0, not from `first-time-step`) with `t mod period` in
+  `starts`, so changing `time-scope` does not move the blocks. The first block
+  is the one with the latest start `<= first-time-step`, cut to begin at
+  `first-time-step`: it can be shorter than `block-length`. The last block is
+  cut at `last-time-step`, as without a schedule. Over `time-scope` 0..8759,
+  the example gives `[0..33]` (the 22h block of the day before, cut),
+  `[10..45]`, `[12..47]`, `[15..50]`, `[22..57]`, `[34..69]`, …
+- **Overlap.** Each block shares with the previous one `block-length` minus
+  the gap between their starts: 24, 34, 33, 29, 24, … in the example. The
+  smallest overlap is `block-length` minus the largest gap between consecutive
+  starts, from the last start to the first one of the next period included:
+  `36 - 12 = 24`. It does not depend on `time-scope`.
+- **Carry-over.** Unchanged: the first `carry-over-length` timesteps of every
+  block but the first are fixed to the previous block's values. The same
+  length applies to every block, so it is required: fixing each block's whole
+  overlap would leave the 12h block `[12..47]` only 46..47 to decide.
+
+Validation rejects `block-schedule` together with `block-overlap` (even
+`block-overlap: 0`), a gap between consecutive starts larger than
+`block-length` (some timesteps would be in no block), and a
+`carry-over-length` or a [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths)
+length larger than the smallest overlap; the error names the two starts that
+give it.
+
 
 
 ### `parallel-subproblems`
@@ -393,7 +440,8 @@ history a block must not rewrite depends on the component, though: a thermal
 cluster with 24-hour minimum up/down durations needs about 24 fixed timesteps,
 a peaker about 1. `carry-over` sets, for chosen variables of a model, a length
 that can differ between its components. Every length must fit in the overlap:
-`block-overlap` must be at least the longest one.
+`block-overlap` must be at least the longest one, or, with a
+[`block-schedule`](#uneven-blocks-block-schedule), its smallest overlap.
 
 ~~~ yaml
 resolution:
@@ -455,7 +503,8 @@ end; in the first block, this leaves the initial commitment free.
 Integer lengths are checked when `optim-config.yml` is loaded, and expressions
 when the run starts (`validate_optim_config()`). Before the first block is
 solved, every length is evaluated for every component and scenario: it must be
-a finite integer in `[0, block-overlap]`. A value that is not finite anywhere
+a finite integer in `[0, block-overlap]` (with a `block-schedule`, up to its
+smallest overlap). A value that is not finite anywhere
 in the expression (e.g. `min(3, x / 0)`) is an error. Errors name the model, the
 variables, the component and, if the length depends on it, the scenario; the
 first 20 are listed. A variable may be listed once per model, across all its

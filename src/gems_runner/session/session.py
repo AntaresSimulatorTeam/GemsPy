@@ -11,6 +11,7 @@
 # This file is part of the Antares project.
 
 import gc
+import itertools
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 from uuid import uuid4
@@ -20,6 +21,7 @@ import xarray as xr
 
 from gems_craft.optim_config.parsing import (
     OptimConfig,
+    ResolutionConfig,
     ResolutionMode,
 )
 from gems_craft.optim_config.validation import validate_optim_config
@@ -46,6 +48,39 @@ from gems_runner.simulation.table_schema import _empty_frame
 from gems_runner.simulation.time_block import TimeBlock
 
 SIMULATION_TABLE_FOLDER = "simulation_table"
+
+
+def scheduled_starts(resolution: ResolutionConfig, first: int) -> Iterator[int]:
+    """Yield the scheduled start of each block of sequential mode, in time
+    order, from the block that holds *first*.
+
+    Without ``block-schedule``, blocks start at *first* and every
+    ``block-length - block-overlap`` timesteps after it. With one, they start
+    at every timestep ``t`` with ``t mod period`` in ``starts``, anchored on
+    absolute timestep 0, so that the time scope does not move them: the first
+    one is the latest start ``<= first``, and may lie before it."""
+    schedule = resolution.block_schedule
+    if schedule is None:
+        block_length: int = resolution.block_length  # type: ignore[assignment]
+        yield from itertools.count(first, block_length - resolution.block_overlap)
+        return
+    period = schedule.period
+    # Start of the period that holds `first`.
+    base = first - first % period
+    # From the period before: its last start is < base <= first.
+    candidates = (
+        base + k * period + start
+        for k in itertools.count(-1)
+        for start in schedule.starts
+    )
+    current = next(candidates)
+    for candidate in candidates:
+        if candidate > first:
+            yield current
+            yield candidate
+            yield from candidates
+            return
+        current = candidate
 
 
 class SimulationSession:
@@ -216,19 +251,23 @@ class SimulationSession:
         scenario; the other variables carry over ``carry-over-length``."""
         cfg = self.optim_config.resolution
         block_length: int = cfg.block_length  # type: ignore[assignment]
-        block_overlap: int = cfg.block_overlap
         carry_over_length: int = cfg.effective_carry_over_length
 
-        t_start = self.optim_config.time_scope.first_time_step
+        first = self.optim_config.time_scope.first_time_step
         t_end = self.optim_config.time_scope.last_time_step
         # First timestep not covered by the blocks solved so far.
-        covered_until = t_start
+        covered_until = first
         block_id = 0
         # The last solved block and its first timestep, for the carry-over.
         previous: Optional[Tuple[OptimizationProblem, int]] = None
 
-        while t_start <= t_end:
-            end = min(t_start + block_length, t_end + 1)
+        for scheduled in scheduled_starts(cfg, first):
+            # A schedule's first block may start before the time scope: it is
+            # cut at `first-time-step`, and keeps its end.
+            t_start = max(scheduled, first)
+            if t_start > t_end:
+                break
+            end = min(scheduled + block_length, t_end + 1)
             # A block holding no timestep not already covered is skipped: it
             # would only re-solve them.
             if end > covered_until:
@@ -259,7 +298,6 @@ class SimulationSession:
                 previous = (problem, t_start)
                 covered_until = end
                 block_id += 1
-            t_start += block_length - block_overlap
 
     def _iter_parallel(self, scenario_id: int) -> Iterator[pd.DataFrame]:
         """Solve the blocks of *scenario_id* independently of each other, and

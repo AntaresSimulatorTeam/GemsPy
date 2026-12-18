@@ -33,6 +33,7 @@ from gems_craft.optim_config.parsing import (
     OptimConfig,
     OutOfBoundsProcessingConfig,
     ResolutionMode,
+    check_block_schedule,
 )
 from gems_craft.study.parsing import IntegerStrategyId
 from gems_craft.study.system import Component
@@ -387,6 +388,8 @@ def validate_optim_config(
       time-dependence the heuristic function expects.
     - Carry-over variables exist and are time-dependent; their lengths parse
       and only use what a length may use.
+    - ``resolution.block-schedule``, if any, is valid, and the carry-over
+      lengths fit in its smallest overlap.
     - The scenario scope selects at least one scenario.
     - If ``scenario_builder`` is provided, every scenario index in
       ``config.scenario_scope.scenario_ids`` is defined for every scenario
@@ -399,6 +402,7 @@ def validate_optim_config(
     models_in_system = {c.model.id: c.model for c in system.all_components}
     errors: List[str] = []
 
+    check_block_schedule(config, errors)
     if not config.scenario_scope.scenario_ids:
         errors.append(
             "The scenario scope selects no scenario: check 'include' and 'exclude'"
