@@ -92,12 +92,12 @@ def test_hybrid_system_duplicate_component_ids_raises() -> None:
     yaml_system = """\
 system:
   components:
-    - id: G
+    - id: generator
       model: lib.generator
-    - id: G
-      model: lib.generator
+    - id: generator
+      model: lib.demand
 """
-    with pytest.raises(ValueError, match="Duplicate component id in system: 'G'"):
+    with pytest.raises(ValueError, match="Duplicate component id in system: 'generator'"):
         parse_yaml_hybrid_system(io.StringIO(yaml_system))
 
 

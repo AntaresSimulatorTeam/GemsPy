@@ -226,7 +226,7 @@ system:
     - id: node
       model: basic.node
     - id: generator
-      model: basic.generator
+      model: basic.demand
 """
 
 
@@ -241,7 +241,7 @@ def test_write_yaml_system_duplicate_component_ids_raises(tmp_path: Path) -> Non
     system = SystemSchema(
         components=[
             ComponentSchema(id="generator", model="basic.generator"),
-            ComponentSchema(id="generator", model="basic.generator"),
+            ComponentSchema(id="generator", model="basic.demand"),
         ]
     )
     with pytest.raises(
