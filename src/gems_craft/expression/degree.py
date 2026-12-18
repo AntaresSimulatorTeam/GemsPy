@@ -17,6 +17,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     DualNode,
     FloorNode,
@@ -135,6 +136,9 @@ class ExpressionDegreeVisitor(ExpressionVisitor[int | float]):
 
     def minimum(self, node: MinNode) -> int | float:
         return 0 if all(visit(op, self) == 0 for op in node.operands) else math.inf
+
+    def block_index(self, node: BlockIndexNode) -> int | float:
+        return 0
 
     def dual(self, node: DualNode) -> int | float:
         return math.inf

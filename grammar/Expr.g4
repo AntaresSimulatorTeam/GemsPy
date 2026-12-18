@@ -53,8 +53,9 @@ atom
 shift: TIME (ops+=('+' | '-') terms+=amount_term)*;
 
 // Arithmetic of the terms inside brackets (time shifts, time indices) and of
-// time sum bounds: numbers, parameters, scalar functions, + - * / ^ and
-// parentheses. No variables, port fields, time operators, sums or comparisons.
+// time sum bounds: numbers, parameters, scalar functions, block_index(),
+// + - * / ^ and parentheses. No variables, port fields, time operators, sums or
+// comparisons.
 // Parameters must be time-independent (checked when the model is created).
 // A unary minus only starts an expression: "-1", "t + (-1)", not "t + -1".
 index_amount: neg='-'? amount_term (ops+=('+' | '-') terms+=amount_term)*;
@@ -67,7 +68,7 @@ amount_power: amount_factor ('^' amount_power)?;
 amount_factor
     : NUMBER                                               # amountNumber
     | IDENTIFIER                                           # amountIdentifier
-    | IDENTIFIER '(' index_amount (',' index_amount)* ')'  # amountFunction
+    | IDENTIFIER '(' (index_amount (',' index_amount)*)? ')'  # amountFunction
     | '(' index_amount ')'                                 # amountParenthesis
     ;
 

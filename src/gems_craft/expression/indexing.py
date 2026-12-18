@@ -20,6 +20,7 @@ from .expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DivisionNode,
@@ -181,6 +182,9 @@ class TimeScenarioIndexingVisitor(ExpressionVisitor[IndexingStructure]):
 
     def minimum(self, node: MinNode) -> IndexingStructure:
         return self._combine(node.operands)
+
+    def block_index(self, node: BlockIndexNode) -> IndexingStructure:
+        return IndexingStructure(False, False)
 
     def dual(self, node: DualNode) -> IndexingStructure:
         return self.context.get_constraint_structure(node.constraint_id)

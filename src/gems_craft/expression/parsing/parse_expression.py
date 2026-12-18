@@ -18,6 +18,7 @@ from antlr4.Token import Token
 
 from gems_craft.expression import ExpressionNode, literal, param, relative_time, var
 from gems_craft.expression.expression import (
+    BlockIndexNode,
     Comparator,
     ComparisonNode,
     DualNode,
@@ -182,6 +183,11 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         shifted_expr = ctx.expr().accept(self)  # type: ignore
         return shifted_expr.time_sum()
 
+    def _visit_block_index(self, arg_exprs: list) -> ExpressionNode:
+        if arg_exprs:
+            raise ValueError("block_index() takes no argument.")
+        return BlockIndexNode()
+
     def _visit_dual(self, arg_exprs: list) -> ExpressionNode:
         if len(arg_exprs) != 1:
             raise ValueError("dual() requires exactly 1 argument.")
@@ -220,6 +226,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         arg_list = ctx.argList()  # type: ignore
         arg_exprs = arg_list.expr() if arg_list is not None else []  # type: ignore
 
+        if function_name == "block_index":
+            return self._visit_block_index(arg_exprs)
         if function_name == "dual":
             return self._visit_dual(arg_exprs)
         if function_name == "reduced_cost":
@@ -284,6 +292,8 @@ class ExpressionNodeBuilderVisitor(ExprVisitor):
         self, ctx: ExprParser.AmountFunctionContext
     ) -> ExpressionNode:
         function_name: str = ctx.IDENTIFIER().getText()  # type: ignore
+        if function_name == "block_index":
+            return self._visit_block_index(ctx.index_amount())  # type: ignore
         if (
             function_name not in _UNARY_FUNCTIONS
             and function_name not in _N_ARY_FUNCTIONS

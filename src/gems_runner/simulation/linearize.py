@@ -76,6 +76,8 @@ class VectorizedLinearExprBuilder(VectorizedBuilderBase[VectorizedExpr]):
         Keyed by PortFieldId(port_name, field_name).
     block_length:
         Number of time steps in the current time block.
+    block_id:
+        Id of the current time block: the value of ``block_index()``.
     """
 
     linopy_vars: Dict[Tuple[str, str], linopy.Variable]

@@ -30,6 +30,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AllTimeSumNode,
     BinaryOperatorNode,
+    BlockIndexNode,
     CeilNode,
     DualNode,
     FloorNode,
@@ -177,6 +178,9 @@ class _PortFieldExpressionChecker(ExpressionVisitor[None]):
 
     def port_field_aggregator(self, node: PortFieldAggregatorNode) -> None:
         raise ValueError("Port definition cannot contain port field aggregation.")
+
+    def block_index(self, node: BlockIndexNode) -> None:
+        pass
 
     def dual(self, node: DualNode) -> None:
         pass  # dual() is permitted in port-field definitions

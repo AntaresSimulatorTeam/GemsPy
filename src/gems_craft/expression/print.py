@@ -16,6 +16,7 @@ from typing import Dict
 from gems_craft.expression.expression import (
     AbsNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     DualNode,
     ExpressionNode,
@@ -157,6 +158,9 @@ class PrinterVisitor(ExpressionVisitor[str]):
 
     def minimum(self, node: MinNode) -> str:
         return "min(" + ", ".join(visit(op, self) for op in node.operands) + ")"
+
+    def block_index(self, node: BlockIndexNode) -> str:
+        return "block_index()"
 
     def dual(self, node: DualNode) -> str:
         return f"dual({node.constraint_id})"

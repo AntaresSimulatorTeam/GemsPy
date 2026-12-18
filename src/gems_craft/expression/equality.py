@@ -30,6 +30,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AllTimeSumNode,
     BinaryOperatorNode,
+    BlockIndexNode,
     CeilNode,
     DualNode,
     FloorNode,
@@ -119,6 +120,8 @@ class EqualityVisitor:
             return self.maximum(left, right)
         if isinstance(left, MinNode) and isinstance(right, MinNode):
             return self.minimum(left, right)
+        if isinstance(left, BlockIndexNode) and isinstance(right, BlockIndexNode):
+            return self.block_index(left, right)
         if isinstance(left, DualNode) and isinstance(right, DualNode):
             return self.dual(left, right)
         if isinstance(left, ReducedCostNode) and isinstance(right, ReducedCostNode):
@@ -225,6 +228,9 @@ class EqualityVisitor:
         return len(left.operands) == len(right.operands) and all(
             self.visit(l, r) for l, r in zip(left.operands, right.operands)
         )
+
+    def block_index(self, left: BlockIndexNode, right: BlockIndexNode) -> bool:
+        return True
 
     def dual(self, left: DualNode, right: DualNode) -> bool:
         return left.constraint_id == right.constraint_id
