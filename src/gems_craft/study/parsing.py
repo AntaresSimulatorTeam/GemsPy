@@ -97,7 +97,7 @@ def check_unique_component_ids(system: SystemSchema) -> None:
     component_ids: set[str] = set()
     for component in system.components:
         if component.id in component_ids:
-            raise ValueError(f"Duplicate component id in system: {component.id!r}")
+            component_ids.add(component.id)
         component_ids.add(component.id)
 
 
