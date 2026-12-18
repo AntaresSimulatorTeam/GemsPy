@@ -91,18 +91,18 @@ class SystemSchema(ModifiedBaseModel):
     components: List[ComponentSchema] = Field(default_factory=list)
     connections: Optional[List[PortConnectionsSchema]] = None
 
-    @model_validator(mode="after")
-    def _unique_component_ids(self) -> "SystemSchema":
-        seen_ids: set[str] = set()
-        for component in self.components:
-            if component.id in seen_ids:
-                raise ValueError(f"Duplicate component id in system: {component.id!r}")
-            seen_ids.add(component.id)
-        return self
+
+def check_unique_component_ids(system: SystemSchema) -> None:
+    """Raise ValueError if two components of the system share the same id."""
+    component_ids: set[str] = set()
+    for component in system.components:
+        if component.id in component_ids:
+            raise ValueError(f"Duplicate component id in system: {component.id!r}")
+        component_ids.add(component.id)
 
 
 _S = TypeVar("_S", bound=SystemSchema)
-        component_ids: set[str] = set()
+
 
 @overload
 def load_input_system(input_study: Path) -> SystemSchema: ...
@@ -113,9 +113,11 @@ def load_input_system(
 ) -> SystemSchema:
     try:
         with input_study.open() as f:
-            return schema.model_validate(safe_load(f))
+            system = schema.model_validate(safe_load(f))
     except ValidationError as e:
         raise ValueError(f"An error occurred during parsing: {e}")
+    check_unique_component_ids(system)
+    return system
 
 
 @overload
@@ -126,10 +128,13 @@ def parse_yaml_system(
     input_study: TextIO, schema: Type[SystemSchema] = SystemSchema
 ) -> SystemSchema:
     tree = safe_load(input_study)
-    return schema.model_validate(tree["system"])
+    system = schema.model_validate(tree["system"])
+    check_unique_component_ids(system)
+    return system
 
 
 def write_yaml_system(system: SystemSchema, path: Path) -> None:
+    check_unique_component_ids(system)
     data = {"system": system.model_dump(by_alias=True, exclude_none=True, mode="json")}
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as f:

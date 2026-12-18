@@ -13,6 +13,7 @@
 """Tests for gems_craft_hybrid parsing: HybridSystemSchema, and the hybrid-only
 area-connection / thermal-capacity-connection fields on the base PortTypeSchema."""
 
+import io
 from pathlib import Path
 from typing import Any, Dict
 
@@ -87,16 +88,17 @@ def test_parse_yaml_hybrid_system_reads_hybrid_fields() -> None:
 
 
 def test_hybrid_system_duplicate_component_ids_raises() -> None:
-    """HybridSystemSchema inherits SystemSchema's unique component id check."""
+    """Parsing a hybrid system also runs the unique component id check."""
+    yaml_system = """\
+system:
+  components:
+    - id: G
+      model: lib.generator
+    - id: G
+      model: lib.generator
+"""
     with pytest.raises(ValueError, match="Duplicate component id in system: 'G'"):
-        HybridSystemSchema.model_validate(
-            {
-                "components": [
-                    {"id": "G", "model": "lib.generator"},
-                    {"id": "G", "model": "lib.generator"},
-                ]
-            }
-        )
+        parse_yaml_hybrid_system(io.StringIO(yaml_system))
 
 
 # ---------------------------------------------------------------------------
