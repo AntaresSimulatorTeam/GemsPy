@@ -32,6 +32,16 @@ library:
         - id: cost
           expression: sum_over(fuel, cost * gen)
 
+    # `fuel` is used by a sum_over only, not by a parameter or variable.
+    - id: fuel-counter
+      variables:
+        - id: n
+          time-dependent: false
+          scenario-dependent: false
+      constraints:
+        - id: count
+          expression: n = sum_over(fuel, 1)
+
     # Two local sets, instantiated with different sizes by each component.
     - id: grid
       sets:

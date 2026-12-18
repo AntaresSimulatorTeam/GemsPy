@@ -23,7 +23,6 @@ from gems_craft.study.data import (
     ConstantData,
     SetIndexedSeriesData,
     dataframe_to_set_indexed_series,
-    load_tidy_series_from_file,
 )
 from gems_craft.study.parsing import parse_yaml_system
 from gems_craft.study.resolve_components import build_data_base
@@ -43,23 +42,19 @@ coal,1,20
 """
 
 
-def test_time_and_set_pivot() -> None:
-    data = dataframe_to_set_indexed_series(_df(TIME_FUEL_CSV), True, False, FUELS)
-    assert data.dims == ("time", "fuel")
-    assert data.coords == {"fuel": ("gas", "coal")}
-    np.testing.assert_array_equal(data.values, [[1, 10], [2, 20]])
-
-
 @pytest.mark.parametrize(
     "csv",
     [
+        TIME_FUEL_CSV,
         "value,time,fuel\n1,0,gas\n2,1,gas\n10,0,coal\n20,1,coal\n",  # columns
         "fuel,time,value\ncoal,1,20\ngas,0,1\ncoal,0,10\ngas,1,2\n",  # rows
     ],
-    ids=["column order", "row order"],
+    ids=["canonical", "column order", "row order"],
 )
-def test_column_and_row_order_are_irrelevant(csv: str) -> None:
+def test_time_and_set_pivot(csv: str) -> None:
     data = dataframe_to_set_indexed_series(_df(csv), True, False, FUELS)
+    assert data.dims == ("time", "fuel")
+    assert data.coords == {"fuel": ("gas", "coal")}
     np.testing.assert_array_equal(data.values, [[1, 10], [2, 20]])
 
 
@@ -96,12 +91,19 @@ def test_overridden_out_dimension_broadcasts() -> None:
     assert data.get_value(None, None).shape == (2,)
 
 
+def test_scenario_broadcasts_after_time() -> None:
+    data = dataframe_to_set_indexed_series(_df(TIME_FUEL_CSV), True, False, FUELS)
+    out = data.get_value([0, 1], np.array([0, 0, 0]))
+    assert out.shape == (2, 3, 2)
+    assert (out[1, :, 1] == 20).all()
+
+
 @pytest.mark.parametrize(
     "csv, message, time_dependent",
     [
         (TIME_FUEL_CSV + "gas,1,3\n", "duplicate or missing", True),
         (
-            "fuel,time,value\ngas,0,1\ngas,1,2\ncoal,0,10\n",
+            "fuel,time,value\ngas,0,1\ngas,0,2\ncoal,0,10\ncoal,1,20\n",
             "duplicate or missing",
             True,
         ),
@@ -129,13 +131,6 @@ def test_get_value_requires_declared_indices() -> None:
     data = dataframe_to_set_indexed_series(_df(TIME_FUEL_CSV), True, False, FUELS)
     with pytest.raises(KeyError):
         data.get_value(None, None)
-
-
-def test_load_tidy_series_from_file(tmp_path: Path) -> None:
-    (tmp_path / "s.csv").write_text(TIME_FUEL_CSV)
-    assert load_tidy_series_from_file("s", tmp_path).shape == (4, 3)
-    with pytest.raises(FileNotFoundError):
-        load_tidy_series_from_file("missing", tmp_path)
 
 
 SYSTEM_YAML = """
@@ -222,7 +217,10 @@ def test_inline_values() -> None:
     "old, new, message",
     [
         ("{gas: 45, coal: 30}", "{gas: 45}", "do not match"),
-        ("{gas: 45, coal: 30}", "{gas: 45, coal: abc}", "must contain numbers"),
+        ("{gas: 45, coal: 30}", "{gas: 45, coal: abc}", "must be numbers"),
+        ("{gas: 45, coal: 30}", "{gas: 45, coal: '30'}", "must be numbers"),
+        ("{gas: {1: 3, 2: 4}", "{gas: {true: 3, 2: 4}", "must not be booleans"),
+        ("{gas: 45, coal: 30}", "{true: 45, coal: 30}", "Invalid system file"),
         ("{gas: {1: 3, 2: 4}, coal:", "{gas: 3, coal:", "need a mapping"),
         ("cost\n", "cost\n          time-dependent: true\n", "sets only"),
         ("indexed-by: [fuel]\n          value: {", "value: {", "with 'indexed-by'"),

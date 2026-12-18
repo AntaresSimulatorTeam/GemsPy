@@ -140,7 +140,6 @@ def test_lower_upper_bound_equality() -> None:
     "lhs, rhs",
     [
         (var("x").set_index("fuel"), var("x").set_index("segment")),
-        (var("x").set_index("fuel"), var("x").set_index("fuel", position=2)),
         (
             var("x").set_index("fuel", position=2),
             var("x").set_index("fuel", relative_shift=2),

@@ -56,7 +56,7 @@ from gems_craft.expression.expression import is_unbounded
 from gems_craft.expression.visitor import visit
 from gems_craft.model.common import ValueType
 from gems_craft.model.constraint import Constraint
-from gems_craft.model.model import Model
+from gems_craft.model.model import Model, sets_used_by_model
 from gems_craft.model.parameter import Parameter
 from gems_craft.model.port import PortField, PortFieldId
 from gems_craft.model.variable import Variable
@@ -70,7 +70,11 @@ from gems_runner.simulation.linearize import (
     _linopy_add,
 )
 from gems_runner.simulation.time_block import TimeBlock
-from gems_runner.simulation.vectorized_builder import ShiftValidityVisitor, _and_mask
+from gems_runner.simulation.vectorized_builder import (
+    ShiftValidityVisitor,
+    _and_mask,
+    _set_validity,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +214,7 @@ def build_port_arrays(
     - If *model* defines the field (master): evaluate the definition with
       ``make_builder(model.id, model)``.
     - Otherwise (slave): sum contributions from connected master components
-      via incidence matrices.
+      (see :func:`_build_slave_port_array`).
 
     Parameters
     ----------
@@ -225,7 +229,6 @@ def build_port_arrays(
         Called with an empty port_arrays context for master-field evaluation.
     """
     comp_ids = [c.id for c in components]
-    n = len(components)
     port_arrays: Dict[PortFieldId, Any] = {}
 
     for port_name, model_port in model.ports.items():
@@ -253,7 +256,6 @@ def build_port_arrays(
             else:
                 port_arrays[pf_id] = _build_slave_port_array(
                     comp_ids,
-                    n,
                     port_name,
                     field_name,
                     study,
@@ -263,9 +265,72 @@ def build_port_arrays(
     return port_arrays
 
 
+def _sparse_gather(
+    expr_master: Any,
+    conn_list: List[Tuple[int, Component]],
+    comp_ids: List[str],
+) -> Any:
+    """Return ``out[i] = sum of expr_master[j]`` over the connections (i, j).
+
+    Equivalent to a dense ``(A * expr_master).sum("component_master")`` but
+    gathers only as many ranks as the max number of masters per slave,
+    instead of one per master component, in a single vectorized ``isel``.
+    Masters are located by id in *expr_master*'s ``component_master`` index.
+    """
+    master_index = {
+        cid: j for j, cid in enumerate(expr_master.indexes["component_master"])
+    }
+    by_slave: Dict[int, List[int]] = defaultdict(list)
+    for i, master_comp in conn_list:
+        by_slave[i].append(master_index[master_comp.id])
+
+    # idx[slave, rank] -> master position, -1 padding.
+    idx = np.full(
+        (len(comp_ids), max(len(js) for js in by_slave.values())), -1, dtype=np.int64
+    )
+    for i, js in by_slave.items():
+        idx[i, : len(js)] = js
+    dims = ("component", "_rank")
+    valid = xr.DataArray(idx >= 0, dims=dims)
+    indexer = xr.DataArray(np.maximum(idx, 0), dims=dims)
+
+    if isinstance(expr_master, xr.DataArray):
+        picked = expr_master.isel(component_master=indexer).drop_vars(
+            "component_master", errors="ignore"
+        )
+        return picked.where(valid, 0.0).sum("_rank").assign_coords(component=comp_ids)
+
+    if isinstance(expr_master, linopy.Variable):
+        expr_master = 1 * expr_master
+    data = expr_master.data.isel(component_master=indexer).drop_vars(
+        "component_master", errors="ignore"
+    )
+    merged = xr.Dataset(
+        {
+            "vars": _merge_rank_into_term(data.vars.where(valid, -1)),
+            "coeffs": _merge_rank_into_term(data.coeffs.where(valid, 0.0)),
+            "const": data.const.where(valid, 0.0).sum("_rank"),
+        }
+    ).assign_coords(component=comp_ids)
+    return linopy.LinearExpression(merged, expr_master.model)
+
+
+def _merge_rank_into_term(da: xr.DataArray) -> xr.DataArray:
+    """Flatten the ``(_rank, _term)`` dims of *da* into a single ``_term`` dim."""
+    da = da.transpose(..., "_rank", "_term")
+    return xr.DataArray(
+        da.values.reshape(*da.shape[:-2], -1),
+        dims=da.dims[:-2] + ("_term",),
+        coords={
+            k: v
+            for k, v in da.coords.items()
+            if "_rank" not in v.dims and "_term" not in v.dims
+        },
+    )
+
+
 def _build_slave_port_array(
     comp_ids: List[str],
-    n_components: int,
     port_name: str,
     field_name: str,
     study: Study,
@@ -273,9 +338,9 @@ def _build_slave_port_array(
 ) -> Any:
     """Build a slave port array by summing contributions from connected masters.
 
-    Groups connections by (master_model.id, master_port_field_id), builds an
-    incidence matrix A[i, j] for each group, and accumulates
-    ``sum_j A[i,j] * expr_master[j]`` into the result.
+    Groups connections by (master_model.id, master_port_field_id) and
+    accumulates ``sum_j A[i,j] * expr_master[j]`` into the result, using a
+    sparse gather (see :func:`_sparse_gather`) rather than a dense matrix A.
     """
     per_master: Dict[Tuple[str, PortFieldId], List[Tuple[int, Component]]] = (
         defaultdict(list)
@@ -301,23 +366,12 @@ def _build_slave_port_array(
     if not per_master:
         return xr.DataArray(0.0)
 
-    total: Optional[Any] = None
+    linopy_terms: List[Any] = []
+    constant: Optional[xr.DataArray] = None
 
     for (master_mk, master_pf_id), conn_list in per_master.items():
         master_comps = study.model_components[master_mk]
         master_comp_ids = [c.id for c in master_comps]
-        n_prime = len(master_comps)
-
-        A_data = np.zeros((n_components, n_prime))
-        for i, master_comp in conn_list:
-            j = master_comp_ids.index(master_comp.id)
-            A_data[i, j] += 1.0
-
-        A = xr.DataArray(
-            A_data,
-            dims=["component", "component_master"],
-            coords={"component": comp_ids, "component_master": master_comp_ids},
-        )
 
         master_model = study.models[master_mk]
         defn = master_model.port_fields_definitions[master_pf_id].definition
@@ -341,10 +395,17 @@ def _build_slave_port_array(
             # broadcast it so that each connection contributes it once.
             expr_master = expr_master.expand_dims(component=master_comp_ids)  # type: ignore[union-attr]
         expr_master_r = expr_master.rename({"component": "component_master"})  # type: ignore[union-attr]
-        contribution = (A * expr_master_r).sum("component_master")  # type: ignore[operator]
+        contribution = _sparse_gather(expr_master_r, conn_list, comp_ids)
 
-        total = contribution if total is None else _linopy_add(total, contribution)
+        if isinstance(contribution, xr.DataArray):
+            constant = contribution if constant is None else constant + contribution
+        else:
+            linopy_terms.append(contribution)
 
+    # Single merge along _term: pairwise `+` would recopy the accumulator each time.
+    total: Optional[Any] = linopy.merge(linopy_terms) if linopy_terms else None
+    if constant is not None:
+        total = constant if total is None else _linopy_add(total, constant)
     return total if total is not None else xr.DataArray(0.0)
 
 
@@ -417,7 +478,7 @@ class OptimizationProblem:
 
     # Solvers whose linopy backend implements the direct (in-memory) API.
     # All others fall back to file-based LP/MPS exchange.
-    _DIRECT_API_SOLVERS = {"highs", "gurobi"}
+    _DIRECT_API_SOLVERS = {"highs", "gurobi", "xpress"}
 
     # Native option switching each solver's console output on or off. linopy
     # has no generic logging switch: options are forwarded to the solver as is.
@@ -582,37 +643,6 @@ def _validate_initial_values(
     return values
 
 
-def _model_set_ids(model: Model) -> List[str]:
-    """Sorted ids of the custom sets indexing a parameter or variable of *model*."""
-    ids: Set[str] = set()
-    for param in model.parameters.values():
-        ids |= param.structure.sets
-    for var in model.variables.values():
-        ids |= var.structure.sets
-    return sorted(ids)
-
-
-def _set_validity(
-    sizes: Dict[str, xr.DataArray], dim_sizes: Dict[str, int]
-) -> Optional[xr.DataArray]:
-    """Boolean mask of the non-padded positions along the sets of *dim_sizes*.
-
-    ``sizes[set_id]`` holds each component's own element count, ``dim_sizes``
-    the padded dimension length of each set to check.  Returns ``None`` when
-    nothing is padded.
-    """
-    mask: Optional[xr.DataArray] = None
-    for set_id, n in dim_sizes.items():
-        if int(sizes[set_id].min()) == n:
-            continue
-        positions = xr.DataArray(
-            np.arange(n), dims=[set_id], coords={set_id: list(range(n))}
-        )
-        valid = positions < sizes[set_id]
-        mask = valid if mask is None else mask & valid
-    return mask
-
-
 class _OptimizationProblemBuilder:
     """
     Builds the linopy problem in 5 phases:
@@ -694,9 +724,9 @@ class _OptimizationProblemBuilder:
             linopy_var = self.linopy_vars.get((mk, var_name))
             if linopy_var is None or "time" not in linopy_var.dims:
                 continue
-            # Pin the first len(init_val.time) timesteps, clamped to this
-            # block's horizon (a truncated final block can be shorter than the
-            # carried window).
+            # Pin the first len(init_val.time) timesteps. A block that receives
+            # a carry-over is longer than the overlap, so the window always
+            # fits: the `min` is only a safeguard.
             pin_length = min(init_val.sizes["time"], self.block_length)
             safe = f"{mk}__{var_name}".replace("-", "_")
             self.linopy_model.add_constraints(
@@ -754,7 +784,7 @@ class _OptimizationProblemBuilder:
     def _build_param_arrays_for_model(
         self, model: Model, components: List[Component]
     ) -> None:
-        set_ids = _model_set_ids(model)
+        set_ids = sorted(sets_used_by_model(model))
         if set_ids:
             self.set_sizes[model.id] = {
                 set_id: xr.DataArray(
@@ -945,13 +975,14 @@ class _OptimizationProblemBuilder:
 
         var_shape = tuple(len(coords[d]) for d in dims)  # type: ignore[arg-type]
 
+        set_sizes = self._set_sizes_for_components(model.id, comp_ids)
         bound_builder = VectorizedLinearExprBuilder(
             model_id=model.id,
             linopy_vars={},
             param_arrays=self._param_arrays_for_components(model.id, comp_ids),
             port_arrays={},
             block_length=self.block_length,
-            set_sizes=self._set_sizes_for_components(model.id, comp_ids),
+            set_sizes=set_sizes,
         )
 
         is_binary = var.data_type == ValueType.BINARY
@@ -972,9 +1003,7 @@ class _OptimizationProblemBuilder:
 
         # Positions padded beyond a component's own set size are masked out.
         mask: Optional[xr.DataArray] = None
-        validity = _set_validity(
-            self._set_sizes_for_components(model.id, comp_ids), dim_sizes
-        )
+        validity = _set_validity(set_sizes, dim_sizes)
         if validity is not None:
             mask = validity.expand_dims(
                 {d: coords[d] for d in dims if d not in validity.dims}  # type: ignore[misc]
@@ -1177,10 +1206,9 @@ class _OptimizationProblemBuilder:
         self, model: Model, expr: VectorizedExpr
     ) -> Optional[xr.DataArray]:
         """Mask of the non-padded set positions of *expr* (``None`` if nothing is padded)."""
-        used = [s for s in self.set_sizes.get(model.id, {}) if s in expr.dims]  # type: ignore[union-attr]
-        return _set_validity(
-            self.set_sizes.get(model.id, {}), self._set_dim_sizes(model.id, used)
-        )
+        sizes = self.set_sizes.get(model.id, {})
+        used = [s for s in sizes if s in expr.dims]  # type: ignore[union-attr]
+        return _set_validity(sizes, self._set_dim_sizes(model.id, used))
 
     def _set_dim_sizes(self, model_id: str, set_ids: Iterable[str]) -> Dict[str, int]:
         """Padded dimension length of each of *set_ids* (largest instantiation)."""

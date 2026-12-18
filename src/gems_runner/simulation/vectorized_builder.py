@@ -32,7 +32,6 @@ behaviour (operand-swap in addition, type guards in nonlinear functions).
 """
 
 import functools
-import math
 from abc import abstractmethod
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Generic, Optional, Tuple, TypeVar, Union
@@ -228,7 +227,7 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
     def time_shift(self, node: TimeShiftNode) -> VectorizedExpr:
         operand = visit(node.operand, self)
         shift = self._time_value(node.time_shift, "Time shift")
-        if isinstance(shift, int) and shift == 0:  # x[t]
+        if not shift.dims and int(shift) == 0:  # x[t]
             return operand
         return self._apply_time_shift(operand, shift)  # type: ignore[return-value]
 
@@ -242,48 +241,33 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             node.to_time, RelativeTimeNode
         ):
             return self._time_sum_with_absolute_bound(node)
-        from_int = self._bound_value(node.from_time.offset)
-        to_int = self._bound_value(node.to_time.offset)
+        from_int = self._time_value(node.from_time.offset, "Time sum bound")
+        to_int = self._time_value(node.to_time.offset, "Time sum bound")
+        # Mask only when a bound varies per component or scenario.
+        varying = bool(from_int.dims or to_int.dims)
 
         operand = visit(node.operand, self)
-
-        # Fast path: both bounds are the same for every component and scenario.
-        if not from_int.dims and not to_int.dims:
-            start, end = int(from_int), int(to_int)
-            if end < start:  # empty sum
-                return operand * 0.0  # type: ignore[operator,return-value]
-            result = self._apply_time_shift(operand, start)
-            for shift in range(start + 1, end + 1):
-                result = _linopy_add(result, self._apply_time_shift(operand, shift))
-            return result  # type: ignore[return-value]
-
-        # Slow path: at least one bound varies per component or scenario.
-        min_from = int(from_int.values.min())
-        max_to = int(to_int.values.max())
-        if max_to < min_from:  # empty sum for every component
+        first, last = int(from_int.min()), int(to_int.max())
+        if last < first:  # empty sum
             return operand * 0.0  # type: ignore[operator,return-value]
 
         acc: Optional[Any] = None
-        for shift in range(min_from, max_to + 1):
+        for shift in range(first, last + 1):
             shifted = self._apply_time_shift(operand, shift)
-            # 1 where shift is within the bounds of the component and scenario.
-            mask = ((from_int <= shift) & (to_int >= shift)).astype(float)
-            contrib = shifted * mask  # type: ignore[operator]
-            acc = contrib if acc is None else _linopy_add(acc, contrib)
+            if varying:
+                # 1 where shift is within the bounds of the component and scenario.
+                shifted = shifted * ((from_int <= shift) & (to_int >= shift)).astype(
+                    float
+                )
+            acc = shifted if acc is None else _linopy_add(acc, shifted)
         return acc  # type: ignore[return-value]
-
-    def _bound_value(self, node: ExpressionNode) -> xr.DataArray:
-        """Integer value of a time sum bound (an absolute bound or a relative
-        offset)."""
-        result = self._time_value(node, "Time sum bound")
-        return xr.DataArray(result) if isinstance(result, int) else result
 
     def _time_sum_bound(self, bound: ExpressionNode, t: xr.DataArray) -> xr.DataArray:
         """Time index of a time sum bound at the time steps *t*: ``t + offset``
         for a relative bound, the bound itself for an absolute one."""
         relative = isinstance(bound, RelativeTimeNode)
         value_node = bound.offset if isinstance(bound, RelativeTimeNode) else bound
-        value = self._bound_value(value_node)
+        value = self._time_value(value_node, "Time sum bound")
         return value + t if relative else value
 
     def _time_sum_with_absolute_bound(self, node: TimeSumNode) -> VectorizedExpr:
@@ -341,7 +325,7 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
 
         if node.position is not None:
             position = self._int_value(node.position, "Set position")
-            out = (xr.DataArray(position) < 0) | (xr.DataArray(position) >= sizes)
+            out = (position < 0) | (position >= sizes)
             if bool(out.any()):
                 where = ""
                 if "component" in out.dims:
@@ -356,10 +340,11 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
 
         if node.relative_shift is not None:
             shift = self._int_value(node.relative_shift, "Set shift")
-            # Cyclic within each component's own size: padded positions read
-            # valid ones, and are masked anyway.
+            # Cyclic within each component's own size; padded positions read
+            # themselves, so padding stays masked (variables) or zero (data).
             n = operand.sizes[set_id]  # type: ignore[union-attr]
-            positions = (xr.DataArray(np.arange(n), dims=set_id) + shift) % sizes
+            own = xr.DataArray(np.arange(n), dims=set_id)
+            positions = ((own + shift) % sizes).where(own < sizes, own)
             # Align the result on the positions, not on the elements read.
             result = operand.isel({set_id: positions})  # type: ignore[union-attr]
             return result.assign_coords({set_id: list(range(n))})  # type: ignore[no-any-return]
@@ -370,6 +355,18 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         operand = visit(node.operand, self)
         set_id = node.set_id
         if self._has_dim(operand, set_id):
+            # Padded positions may hold non-zero values (e.g. ``1 - p``).
+            valid = (
+                _set_validity(self.set_sizes, {set_id: operand.sizes[set_id]})  # type: ignore[union-attr]
+                if set_id in self.set_sizes
+                else None
+            )
+            if valid is not None:
+                operand = (
+                    operand.where(valid, 0)
+                    if isinstance(operand, xr.DataArray)
+                    else operand.where(valid)  # type: ignore[union-attr]
+                )
             return operand.sum(set_id)  # type: ignore[union-attr,return-value]
         # Constant over the set: every element contributes the same value.
         sizes = self.set_sizes.get(set_id)
@@ -377,9 +374,7 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             raise KeyError(
                 f"Size of set {set_id!r} is unknown for model {self.model_id!r}."
             )
-        return operand * (  # type: ignore[operator,return-value]
-            int(sizes.max()) if int(sizes.min()) == int(sizes.max()) else sizes
-        )
+        return operand * sizes  # type: ignore[operator,return-value]
 
     # ------------------------------------------------------------------ #
     # Scenario operators                                                    #
@@ -501,15 +496,13 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
     def _take_time(self, operand: Any, positions: Any) -> Any:
         """*operand* read at the time steps *positions*, wrapped into the block.
 
-        *positions* is an integer or an integer DataArray: along its dimensions
-        (component, time, scenario), each element reads its own time step.
+        *positions* is an integer DataArray: along its dimensions (component,
+        time, scenario), each element reads its own time step.
         Works for both ``xr.DataArray`` and linopy Variable/LinearExpression.
         """
         if not self._has_dim(operand, "time"):
             return operand
         T = self.block_length
-        if not isinstance(positions, xr.DataArray):
-            return operand.isel(time=positions % T)
         # The indexer's time coordinate would conflict with the operand's.
         indexer = (positions % T).drop_vars("time", errors="ignore")
         if not indexer.dims:
@@ -544,20 +537,11 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             operand = operand.to_linexpr()
         return operand.isel({set_id: positions}).drop_vars(set_id)
 
-    def _int_value(self, node: ExpressionNode, what: str) -> Union[int, xr.DataArray]:
-        """Integer value of a time or set index, shift or time sum bound: an int
-        when it is a constant, else an integer DataArray computed from the data.
-        A non-integer value raises, whether it is a constant or not."""
-        try:
-            return self._eval_int(node)
-        except (KeyError, NotImplementedError):  # depends on the data
-            return self._int_values(node, what)
-
-    def _time_value(self, node: ExpressionNode, what: str) -> Union[int, xr.DataArray]:
+    def _time_value(self, node: ExpressionNode, what: str) -> xr.DataArray:
         """:meth:`_int_value` of a time shift, time index or time sum bound,
         varying per component or scenario only."""
         value = self._int_value(node, what)
-        if isinstance(value, xr.DataArray) and "time" in value.dims:
+        if "time" in value.dims:
             # Cannot happen in a model that passed the check.
             raise ValueError(
                 f"{what} '{print_expr(node)}' in model '{self.model_id}' depends on "
@@ -565,10 +549,21 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             )
         return value
 
-    def _int_values(self, node: ExpressionNode, what: str) -> xr.DataArray:
-        """Integer values of a time or set index, shift or time sum bound that
-        depends on the data."""
-        value = visit(node, self)
+    def _int_value(self, node: ExpressionNode, what: str) -> xr.DataArray:
+        """Integer values of a time or set index, shift or time sum bound, as an
+        integer DataArray: without dimension for a constant, else computed from
+        the data. A non-integer value raises, whether it is a constant or not."""
+        try:
+            value = xr.DataArray(
+                float(visit(node, EvaluationVisitor(EvaluationContext())))
+            )
+        except (KeyError, NotImplementedError):  # depends on the data
+            value = visit(node, self)  # type: ignore[assignment]
+        except (ZeroDivisionError, OverflowError) as error:  # e.g. x[t - 1/0]
+            raise ValueError(
+                f"{what} '{print_expr(node)}' in model '{self.model_id}' cannot "
+                f"be evaluated: {error}."
+            ) from None
         if not isinstance(value, xr.DataArray):
             raise ValueError(
                 f"{what} expression must evaluate to a parameter (DataArray), "
@@ -595,27 +590,30 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         return value.copy(data=rounded.astype(int))
 
     @staticmethod
-    def _eval_int(node: ExpressionNode) -> int:
-        """Evaluate a constant expression node to an integer (e.g. a time shift)."""
-        visitor = EvaluationVisitor(EvaluationContext())
-        value = visit(node, visitor)
-        if isinstance(value, int):
-            return value
-        if (
-            isinstance(value, float)
-            and math.isfinite(value)  # round() raises on nan and inf
-            and abs(value - round(value)) <= _INTEGER_TOLERANCE
-        ):
-            return int(round(value))
-        raise ValueError(
-            f"Expected an integer constant expression, got {value!r} from "
-            f"'{print_expr(node)}'."
-        )
-
-    @staticmethod
     def _has_dim(operand: Any, dim: str) -> bool:
         """Return True if *operand* has a dimension named *dim*."""
         return dim in operand.dims
+
+
+def _set_validity(
+    sizes: Dict[str, xr.DataArray], dim_sizes: Dict[str, int]
+) -> Optional[xr.DataArray]:
+    """Boolean mask of the non-padded positions along the sets of *dim_sizes*.
+
+    ``sizes[set_id]`` holds each component's own element count, ``dim_sizes``
+    the padded dimension length of each set to check.  Returns ``None`` when
+    nothing is padded.
+    """
+    mask: Optional[xr.DataArray] = None
+    for set_id, n in dim_sizes.items():
+        if int(sizes[set_id].min()) == n:
+            continue
+        positions = xr.DataArray(
+            np.arange(n), dims=[set_id], coords={set_id: list(range(n))}
+        )
+        valid = positions < sizes[set_id]
+        mask = valid if mask is None else mask & valid
+    return mask
 
 
 # Gap to the nearest integer accepted for a time or set index, shift or sum bound.
@@ -646,7 +644,7 @@ def _and_mask(
 
 
 @dataclass(kw_only=True)
-class _TimeAmountEvaluator(VectorizedBuilderBase[xr.DataArray]):
+class _IndexAmountEvaluator(VectorizedBuilderBase[xr.DataArray]):
     """Evaluates time shifts, time indices and time sum bounds with the
     component data, as the builders do."""
 
@@ -678,21 +676,16 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
     # Time steps at which the expression is read, not wrapped into the block;
     # None for t itself.
     positions: Optional[xr.DataArray] = None
-    # Evaluates the time amounts; shared with the copies made for nested reads.
-    evaluator: Optional[_TimeAmountEvaluator] = None
 
-    def __post_init__(self) -> None:
-        if self.evaluator is None:
-            self.evaluator = _TimeAmountEvaluator(
-                model_id=self.model_id,
-                param_arrays=self.param_arrays,
-                port_arrays={},
-                block_length=self.block_length,
-            )
-
-    def _evaluator(self) -> _TimeAmountEvaluator:
-        assert self.evaluator is not None  # set in __post_init__
-        return self.evaluator
+    @property
+    def _evaluator(self) -> _IndexAmountEvaluator:
+        """Evaluates the index amounts (holds no cache: cheap to build)."""
+        return _IndexAmountEvaluator(
+            model_id=self.model_id,
+            param_arrays=self.param_arrays,
+            port_arrays={},
+            block_length=self.block_length,
+        )
 
     def _positions(self) -> xr.DataArray:
         if self.positions is None:
@@ -705,7 +698,9 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
         return visit(operand, replace(self, positions=positions))
 
     def _in_block(self) -> Optional[xr.DataArray]:
-        positions = self._positions()
+        if self.positions is None:  # read at t: always in the block
+            return None
+        positions = self.positions
         mask = (positions >= 0) & (positions < self.block_length)
         return None if bool(mask.all()) else mask
 
@@ -714,15 +709,15 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
     # ------------------------------------------------------------------ #
 
     def time_shift(self, node: TimeShiftNode) -> Optional[xr.DataArray]:
-        amount = self._evaluator()._time_value(node.time_shift, "Time shift")
+        amount = self._evaluator._time_value(node.time_shift, "Time shift")
         return self._read_at(node.operand, self._positions() + amount)
 
     def time_eval(self, node: TimeEvalNode) -> Optional[xr.DataArray]:
-        index = self._evaluator()._time_value(node.eval_time, "Time index")
-        return self._read_at(node.operand, xr.DataArray(index))
+        index = self._evaluator._time_value(node.eval_time, "Time index")
+        return self._read_at(node.operand, index)
 
     def time_sum(self, node: TimeSumNode) -> Optional[xr.DataArray]:
-        evaluator = self._evaluator()
+        evaluator = self._evaluator
         start = evaluator._time_sum_bound(node.from_time, self._positions())
         end = evaluator._time_sum_bound(node.to_time, self._positions())
         first, last = int(start.min()), int(end.max())

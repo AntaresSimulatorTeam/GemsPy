@@ -43,7 +43,7 @@ from gems_craft.expression.expression import (
 from gems_craft.expression.visitor import visit
 from gems_craft.model.port import PortFieldId
 from gems_runner.simulation.linearize import VectorizedLinearExprBuilder
-from gems_runner.simulation.vectorized_builder import VectorizedBuilderBase, _linopy_add
+from gems_runner.simulation.vectorized_builder import _linopy_add
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -788,34 +788,35 @@ def test_unsupported_port_aggregator_raises_at_node_construction() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_eval_int_from_integer_literal() -> None:
-    result = VectorizedBuilderBase._eval_int(literal(3))
-    assert result == 3
-    assert isinstance(result, int)
+def _empty_builder() -> VectorizedLinearExprBuilder:
+    return VectorizedLinearExprBuilder(
+        model_id="m", linopy_vars={}, param_arrays={}, port_arrays={}, block_length=3
+    )
 
 
-def test_eval_int_from_float_that_is_integer() -> None:
-    result = VectorizedBuilderBase._eval_int(literal(3.0))
-    assert result == 3
-    assert isinstance(result, int)
-
-
-def test_eval_int_from_non_integer_float_raises() -> None:
-    with pytest.raises(ValueError, match="integer"):
-        VectorizedBuilderBase._eval_int(literal(3.5))
+@pytest.mark.parametrize("node", [literal(3), literal(3.0)])
+def test_time_value_of_an_integer_constant(node: ExpressionNode) -> None:
+    result = _empty_builder()._time_value(node, "Time shift")
+    assert not result.dims
+    assert result.dtype.kind == "i"
+    assert int(result) == 3
 
 
 @pytest.mark.parametrize(
-    "node",
+    "node, message",
     [
-        literal(-8) ** (literal(1) / 3),  # nan
-        literal(0) ** -literal(1),  # inf
-        literal(10) ** 400,  # overflow: inf
+        (literal(3.5), "must take integer values"),
+        (literal(-8) ** (literal(1) / 3), "has missing values"),  # nan
+        (literal(0) ** -literal(1), "must take integer values"),  # inf
+        (literal(10) ** 400, "must take integer values"),  # overflow: inf
+        (literal(1) / literal(0), "cannot be evaluated"),
     ],
 )
-def test_eval_int_from_non_finite_float_raises(node: ExpressionNode) -> None:
-    with pytest.raises(ValueError, match="Expected an integer constant expression"):
-        VectorizedBuilderBase._eval_int(node)
+def test_time_value_of_a_non_integer_constant_raises(
+    node: ExpressionNode, message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"Time shift .* in model 'm' {message}"):
+        _empty_builder()._time_value(node, "Time shift")
 
 
 # ---------------------------------------------------------------------------
@@ -964,10 +965,10 @@ def set_builder(lp_model: linopy.Model) -> VectorizedLinearExprBuilder:
 @pytest.mark.parametrize(
     "index, expected",
     [
-        # X[fuel+k] wraps at each component's own size (padding is masked anyway).
+        # X[fuel+k] wraps at each component's own size; padding stays in place.
         pytest.param(
             {"relative_shift": param("k")},
-            [[11.0, 10.0, 11.0], [22.0, 20.0, 21.0]],
+            [[11.0, 10.0, 0.0], [22.0, 20.0, 21.0]],
             id="shift-per-component",
         ),
         pytest.param({"position": literal(1)}, [11.0, 21.0], id="position-constant"),
@@ -1010,3 +1011,37 @@ def test_sum_over_of_a_constant_counts_each_component_elements(
 ) -> None:
     constant = visit(SumOverNode(literal(1), "fuel"), set_builder)
     assert constant.values.tolist() == [2, 3]
+
+
+@pytest.mark.parametrize(
+    "operand, expected",
+    [
+        pytest.param(
+            SetIndexNode(param("price"), "fuel", relative_shift=param("k")),
+            [21.0, 63.0],
+            id="shifted",
+        ),
+        pytest.param(
+            literal(1) - param("price"), [-19.0, -60.0], id="non-zero-padding"
+        ),
+    ],
+)
+def test_sum_over_ignores_padded_positions(
+    set_builder: VectorizedLinearExprBuilder, operand: ExpressionNode, expected: list
+) -> None:
+    assert visit(SumOverNode(operand, "fuel"), set_builder).values.tolist() == expected
+
+
+def test_sum_over_of_a_shifted_variable_reads_each_element_once(
+    set_builder: VectorizedLinearExprBuilder,
+) -> None:
+    result = visit(
+        SumOverNode(SetIndexNode(var("g"), "fuel", relative_shift=literal(1)), "fuel"),
+        set_builder,
+    )
+    labels = set_builder.linopy_vars[("m", "g")].labels
+    for comp, n in (("c0", 2), ("c1", 3)):
+        read = result.vars.sel(component=comp).values
+        assert sorted(read[read >= 0].tolist()) == sorted(
+            labels.sel(component=comp).values[:n].tolist()
+        )

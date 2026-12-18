@@ -83,16 +83,16 @@ class ExprVisitor(ParseTreeVisitor):
     def visitIndexList(self, ctx: ExprParser.IndexListContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeShiftTerm.
-    def visitTimeShiftTerm(self, ctx: ExprParser.TimeShiftTermContext):
+    # Visit a parse tree produced by ExprParser#timeShiftEntry.
+    def visitTimeShiftEntry(self, ctx: ExprParser.TimeShiftEntryContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#keywordTerm.
-    def visitKeywordTerm(self, ctx: ExprParser.KeywordTermContext):
+    # Visit a parse tree produced by ExprParser#keywordEntry.
+    def visitKeywordEntry(self, ctx: ExprParser.KeywordEntryContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#bareTerm.
-    def visitBareTerm(self, ctx: ExprParser.BareTermContext):
+    # Visit a parse tree produced by ExprParser#bareEntry.
+    def visitBareEntry(self, ctx: ExprParser.BareEntryContext):
         return self.visitChildren(ctx)
 
     # Visit a parse tree produced by ExprParser#sum_bound.
@@ -111,32 +111,32 @@ class ExprVisitor(ParseTreeVisitor):
     def visitShift(self, ctx: ExprParser.ShiftContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#time_expr.
-    def visitTime_expr(self, ctx: ExprParser.Time_exprContext):
+    # Visit a parse tree produced by ExprParser#index_amount.
+    def visitIndex_amount(self, ctx: ExprParser.Index_amountContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#time_term.
-    def visitTime_term(self, ctx: ExprParser.Time_termContext):
+    # Visit a parse tree produced by ExprParser#amount_term.
+    def visitAmount_term(self, ctx: ExprParser.Amount_termContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#time_power.
-    def visitTime_power(self, ctx: ExprParser.Time_powerContext):
+    # Visit a parse tree produced by ExprParser#amount_power.
+    def visitAmount_power(self, ctx: ExprParser.Amount_powerContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeNumber.
-    def visitTimeNumber(self, ctx: ExprParser.TimeNumberContext):
+    # Visit a parse tree produced by ExprParser#amountNumber.
+    def visitAmountNumber(self, ctx: ExprParser.AmountNumberContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeIdentifier.
-    def visitTimeIdentifier(self, ctx: ExprParser.TimeIdentifierContext):
+    # Visit a parse tree produced by ExprParser#amountIdentifier.
+    def visitAmountIdentifier(self, ctx: ExprParser.AmountIdentifierContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeFunction.
-    def visitTimeFunction(self, ctx: ExprParser.TimeFunctionContext):
+    # Visit a parse tree produced by ExprParser#amountFunction.
+    def visitAmountFunction(self, ctx: ExprParser.AmountFunctionContext):
         return self.visitChildren(ctx)
 
-    # Visit a parse tree produced by ExprParser#timeParenthesis.
-    def visitTimeParenthesis(self, ctx: ExprParser.TimeParenthesisContext):
+    # Visit a parse tree produced by ExprParser#amountParenthesis.
+    def visitAmountParenthesis(self, ctx: ExprParser.AmountParenthesisContext):
         return self.visitChildren(ctx)
 
 

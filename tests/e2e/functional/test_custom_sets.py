@@ -23,6 +23,9 @@ from gems_runner.simulation.simulation_table import SimulationTableBuilder
 
 STUDY_DIR = Path(__file__).parent / "studies" / "custom_sets"
 
+# `fuel-counter` sums a constant over `fuel` on purpose.
+pytestmark = pytest.mark.filterwarnings("ignore:sum_over\\(fuel")
+
 SET_IDS = {
     ("G", "gen"): "fuel",
     ("G2", "gen"): "fuel",
@@ -45,6 +48,11 @@ def test_custom_sets_study() -> None:
     problem.solve()
     assert problem.termination_condition == "optimal"
     assert problem.objective_value == pytest.approx(25.4)
+
+    # `F` has no output: `sum_over(fuel, 1)` counts the 2 fuels.
+    n = problem.get_variable_solution("custom_sets.fuel-counter", "n")
+    assert n is not None
+    assert n.sel(component="F").values.squeeze() == pytest.approx(2)
 
     df = SimulationTableBuilder().build(problem).data
 
