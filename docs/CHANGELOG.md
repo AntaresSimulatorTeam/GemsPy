@@ -9,12 +9,48 @@ All notable changes to GemsPy are documented here.
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
   (`DisplayPriority` enum).
+
 ### Changed
 - Xpress now receives the problem in memory through linopy's direct API, like
   HiGHS and Gurobi, instead of through an LP file.
+- **Breaking** - time shifts, time indices and time sum bounds only accept
+  numbers, parameters, `+ - * / ^`, parentheses and the functions `floor`,
+  `ceil`, `round`, `abs`, `max`, `min`, `expec`, with the usual precedence and
+  no extra parentheses: `x[t-2^2]` is `x[t-4]`, and `x[t - ceil(d / 2)]` no
+  longer needs to be written `x[t - (ceil(d / 2))]`. Variables, port fields,
+  sums and comparisons are rejected when the library is parsed. A unary minus
+  must start the expression or a parenthesis: write `x[a * (-1)]`, not
+  `x[a * -1]`, and `x[t - 4 * 2^(-1)]`, not `x[t - 4 * 2^-1]`. Their
+  parameters must be declared `time-dependent: false`: `x[t - d]` or `x[d]`
+  with `d` varying in time is rejected when the model is created.
+- **Breaking** - a time shift, a time index or a time sum with bounds applies
+  only to an expression that depends on time: `y[t]`, `y[t-1]`, `y[0]` or
+  `sum(t-1 .. t, y)` with `y` time-independent is rejected when the model is
+  created. `sum(y)` still accepts it.
+- **Breaking** - a port field outside `sum_connections` (e.g. `p.f <= 0`) is a
+  syntax error.
+- **Breaking** - **`drop` out-of-bounds mode** skips a constraint where it
+  reads a variable, a parameter or a port field outside the block, in its
+  expression or its bounds, including through a time index or a time sum bound
+  (e.g. `x[200]`, `x[d]`, `sum(-1 .. 1, x)`), instead of wrapping around the
+  block. Aggregations (`sum(x[t-1])`, `expec(...)`) are skipped as soon as one
+  read is out of the block. The definition of a port field is not inspected. A
+  constraint skipped for every component, time step and scenario logs a
+  warning.
+- **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
+  pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
+  Code catching `ValidationError` from it must catch `ValueError` instead.
 
 ### Fixed
-- **Sequential mode blocks** (#345) - The `sequential-subproblems` loop decided
+- `x[d]` with `d` varying per component or per scenario read `x` at the
+  first value of `d` only.
+- In `drop` mode, a time shift or index of a shifted expression (e.g.
+  `(x[t-1])[0]`) skipped the constraint at the wrong time steps.
+- In `drop` mode, a bound without a component dimension was masked differently
+  from the other side of the constraint.
+- A non-integer time sum bound given by a parameter was truncated. It now
+  raises an error.
+- **Sequential mode blocks** (#345) - the `sequential-subproblems` loop decided
   from each block's start whether to go on, which caused three bugs. Studies
   outside these three cases give the same results.
   - **The last timestep is solved.** With `block-overlap: 0` and
@@ -34,6 +70,14 @@ All notable changes to GemsPy are documented here.
     timestep now reads the previous block's values, identical for
     time-dependent variables when the whole overlap is pinned
     (`carry-over-length` omitted or equal to `block-overlap`).
+- **Unknown root keys rejected** - `parse_yaml_system` and `parse_yaml_library`
+  now reject a key placed at the root of the file instead of under `system:` or
+  `library:` (e.g. `connections` or `area-connections` at the wrong indentation
+  level); such a key was silently ignored, so a study could run with its
+  components disconnected. A file without the `system:` or `library:` key now
+  raises a `ValueError` instead of a `KeyError`. Errors name the file that was
+  read and give locations from the root of the file (e.g.
+  `system.components.0.bogus`).
 
 ## [0.4.0] - 2026-11-20
 
@@ -71,6 +115,13 @@ changes, marked **Breaking** below.
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
 
 ### Fixed
+- A scenario that needs a time series the data-series file does not have
+  raises a `ValueError` naming the component, the parameter, the scenarios,
+  the file and where the time series number came from, instead of a numpy
+  `IndexError`. `SimulationSession.run()` reports it before building any
+  problem, through `validate_optim_config(..., database=...)`.
+- `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
+  to read the last column of the file.
 - A port field defined by a constant expression (e.g. `definition: 0`) no
   longer makes `build_problem` fail when its component is connected; the
   constant is contributed once per connection.

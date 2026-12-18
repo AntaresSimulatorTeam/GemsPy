@@ -361,3 +361,22 @@ def test_load_hybrid_system_parses_thermal_capacity_connections() -> None:
     assert conn.thermal_component == ThermalComponentSchema(
         area="fr", cluster_id="nuclear1"
     )
+
+
+def test_parse_yaml_hybrid_system_rejects_area_connections_outside_system() -> None:
+    system = """
+system:
+  id: my_system
+  components:
+    - id: gen
+      model: lib.generator
+  connections: []
+area-connections:
+  - component: gen
+    port: balance_port
+    area: area1
+"""
+    with pytest.raises(
+        ValueError, match=r"area-connections\n\s+Extra inputs are not permitted"
+    ):
+        parse_yaml_hybrid_system(io.StringIO(system))
