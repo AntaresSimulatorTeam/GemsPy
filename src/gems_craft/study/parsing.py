@@ -92,6 +92,15 @@ class SystemSchema(ModifiedBaseModel):
     connections: Optional[List[PortConnectionsSchema]] = None
 
 
+def check_unique_component_ids(system: SystemSchema) -> None:
+    """Raise ValueError if two components of the system share the same id."""
+    component_ids: set[str] = set()
+    for component in system.components:
+        if component.id in component_ids:
+            raise ValueError(f"Duplicate component id in system: {component.id!r}")
+        component_ids.add(component.id)
+
+
 _S = TypeVar("_S", bound=SystemSchema)
 
 
@@ -108,9 +117,11 @@ def load_input_system(
 ) -> SystemSchema:
     try:
         with input_study.open() as f:
-            return schema.model_validate(load_yaml(f))
+            system = schema.model_validate(load_yaml(f))
     except ValidationError as e:
         raise ValueError(f"An error occurred during parsing: {e}")
+    check_unique_component_ids(system)
+    return system
 
 
 @overload
@@ -121,13 +132,16 @@ def parse_yaml_system(
     input_study: TextIO, schema: Type[SystemSchema] = SystemSchema
 ) -> SystemSchema:
     try:
-        return SystemFileSchema[schema].model_validate(load_yaml(input_study)).system  # type: ignore[valid-type]
+        system = SystemFileSchema[schema].model_validate(load_yaml(input_study)).system  # type: ignore[valid-type]
     except ValidationError as e:
         name = getattr(input_study, "name", "<string>")
         raise ValueError(f"Invalid system file {name}: {e}") from e
+    check_unique_component_ids(system)
+    return system
 
 
 def write_yaml_system(system: SystemSchema, path: Path) -> None:
+    check_unique_component_ids(system)
     data = {"system": system.model_dump(by_alias=True, exclude_none=True, mode="json")}
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as f:
