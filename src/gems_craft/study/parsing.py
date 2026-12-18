@@ -102,7 +102,7 @@ class SystemSchema(ModifiedBaseModel):
 
 
 _S = TypeVar("_S", bound=SystemSchema)
-
+        component_ids: set[str] = set()
 
 @overload
 def load_input_system(input_study: Path) -> SystemSchema: ...
