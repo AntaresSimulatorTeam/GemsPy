@@ -310,8 +310,8 @@ def _positional_codes(column: pd.Series, name: str) -> np.ndarray:
         codes = column.astype(int).to_numpy()
     except ValueError:
         raise ValueError(f"Column '{name}' must contain integers.")
-    distinct = sorted(set(codes.tolist()))
-    if distinct != list(range(len(distinct))):
+    distinct = np.unique(codes)
+    if len(distinct) and (distinct[0] != 0 or distinct[-1] != len(distinct) - 1):
         raise ValueError(f"Column '{name}' values must be exactly 0..n-1.")
     return codes
 
@@ -350,7 +350,7 @@ def dataframe_to_set_indexed_series(
             labels = tuple(str(e) for e in set_elements[col])
             if ts_dataframe[col].isna().any():
                 raise ValueError(f"Column '{col}' must not contain empty cells.")
-            got = set(ts_dataframe[col])
+            got = set(ts_dataframe[col].unique())
             if got != set(labels):
                 raise ValueError(
                     f"Column '{col}' values {sorted(got)} do not match the "
@@ -366,7 +366,8 @@ def dataframe_to_set_indexed_series(
             shape.append(int(col_codes.max()) + 1 if len(col_codes) else 0)
 
     n_rows = len(ts_dataframe)
-    if n_rows != int(np.prod(shape)) or len(set(zip(*codes))) != n_rows:
+    flat = np.ravel_multi_index(codes, shape) if codes else np.zeros(n_rows, int)
+    if n_rows != int(np.prod(shape)) or len(np.unique(flat)) != n_rows:
         raise ValueError(
             "Tidy series must contain exactly one row per combination of "
             f"{key_cols} (found duplicate or missing rows)."
@@ -378,15 +379,19 @@ def dataframe_to_set_indexed_series(
     if np.isnan(value).any():
         raise ValueError("Column 'value' must not contain empty cells.")
     values = np.empty(tuple(shape))
-    values[tuple(codes)] = value
+    values.flat[flat] = value
     return SetIndexedSeriesData(values=values, dims=tuple(key_cols), coords=coords)
 
 
-def _flatten_nested(node: Any, set_ids: List[str]) -> List[Dict[str, str]]:
+def _flatten_nested(node: Any, set_ids: List[str]) -> List[Dict[str, Any]]:
     if not set_ids:
-        return [{"value": str(node)}]
+        if isinstance(node, bool) or not isinstance(node, (int, float)):
+            raise ValueError(f"Inline values must be numbers, got {node!r}.")
+        return [{"value": node}]
     if not isinstance(node, dict):
         raise ValueError(f"Inline values need a mapping over set '{set_ids[0]}'.")
+    if any(isinstance(k, bool) for k in node):
+        raise ValueError(f"Set '{set_ids[0]}' elements must not be booleans.")
     return [
         {set_ids[0]: str(k), **row}
         for k, sub in node.items()

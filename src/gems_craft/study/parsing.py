@@ -28,7 +28,13 @@ from typing import (
     overload,
 )
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    Field,
+    StrictInt,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from yaml import safe_dump
 
 from gems_craft.utils import ModifiedBaseModel, load_yaml
@@ -47,7 +53,7 @@ class ComponentParameterSchema(ModifiedBaseModel):
     scenario_dependent: bool = False
     indexed_by: List[str] = Field(default_factory=list)
     # float: constant; str: series name; dict: inline set-indexed values (nested per set)
-    value: Union[float, str, Dict[Union[str, int], Any]]
+    value: Union[float, str, Dict[Union[StrictInt, str], Any]]
     scenario_group: Optional[str] = None
 
 
