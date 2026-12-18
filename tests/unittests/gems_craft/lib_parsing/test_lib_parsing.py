@@ -123,7 +123,7 @@ def test_library_parsing(libs_dir: Path) -> None:
         constraints=[
             Constraint(
                 name="Level equation",
-                expression=var("level")
+                expression=var("level").shift(0)
                 - var("level").shift(-literal(1))
                 - param("efficiency") * var("injection")
                 + var("withdrawal")
@@ -633,39 +633,23 @@ def test_sum_connections_on_own_port_in_extra_output_raises() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_bare_defined_port_field_in_binding_constraint_raises() -> None:
-    """balance_port.flow bare (no sum_connections) in a BC is invalid."""
+def test_bare_port_field_in_binding_constraint_raises() -> None:
+    """A port field outside sum_connections is a syntax error."""
     input_lib = parse_yaml_library(
         io.StringIO(_port_model_yaml(constraint_expr="balance_port.flow >= 0"))
     )
-    with pytest.raises(ValueError, match="Bare port field"):
+    with pytest.raises(ParsingException, match="ParseCancellationException"):
         resolve_library([input_lib])
 
 
-def test_bare_undefined_port_field_in_binding_constraint_raises() -> None:
-    """balance_port.price bare (not defined in this model either) in a BC is invalid."""
+def test_sum_connections_rules_apply_inside_power() -> None:
+    """The operands of ^ are checked; extra outputs allow non-linear ^."""
     input_lib = parse_yaml_library(
-        io.StringIO(_port_model_yaml(constraint_expr="balance_port.price >= 0"))
+        io.StringIO(
+            _port_model_yaml(extra_output_expr="2^sum_connections(balance_port.flow)")
+        )
     )
-    with pytest.raises(ValueError, match="Bare port field"):
-        resolve_library([input_lib])
-
-
-@pytest.mark.parametrize(
-    "extra_output_expr, match",
-    [
-        ("balance_port.price^2", "Bare port field"),
-        ("2^sum_connections(balance_port.flow)", "sum_connections"),
-    ],
-)
-def test_port_field_rules_apply_inside_power(
-    extra_output_expr: str, match: str
-) -> None:
-    """Both operands of ^ are checked; extra outputs allow non-linear ^."""
-    input_lib = parse_yaml_library(
-        io.StringIO(_port_model_yaml(extra_output_expr=extra_output_expr))
-    )
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match="sum_connections"):
         resolve_library([input_lib])
 
 
@@ -803,3 +787,44 @@ def test_plain_numbers_in_expression_fields() -> None:
     assert expressions_equal_if_present(model_.variables["x"].upper_bound, literal(1.5))
     assert model_.objective_contributions is not None
     assert expressions_equal(model_.objective_contributions["cost"], literal(2))
+
+
+def test_parse_yaml_library_rejects_key_outside_library() -> None:
+    library = "library:\n  id: lib\nmodels: []\n"
+
+    with pytest.raises(ValueError, match=r"models\n\s+Extra inputs are not permitted"):
+        parse_yaml_library(io.StringIO(library))
+
+
+def test_parse_yaml_library_without_library_key_raises() -> None:
+    library = "id: lib\nmodels: []\n"
+
+    with pytest.raises(ValueError, match=r"library\n\s+Field required"):
+        parse_yaml_library(io.StringIO(library))
+
+
+def test_parse_yaml_empty_library_file_raises() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Input should be a valid dictionary or instance of LibraryFileSchema",
+    ):
+        parse_yaml_library(io.StringIO(""))
+
+
+@pytest.mark.parametrize("library", ["library:\n", "library: [1, 2]\n"])
+def test_parse_yaml_library_with_empty_section_raises(library: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match="Input should be a valid dictionary or instance of LibrarySchema",
+    ):
+        parse_yaml_library(io.StringIO(library))
+
+
+def test_parse_yaml_library_error_names_the_file(tmp_path: Path) -> None:
+    library_file = tmp_path / "bad_lib.yml"
+    library_file.write_text("library:\n  id: lib\nmodels: []\n")
+
+    with library_file.open() as f:
+        with pytest.raises(ValueError) as error:
+            parse_yaml_library(f)
+    assert f"Invalid library file {library_file}:" in str(error.value)

@@ -13,6 +13,7 @@
 """Tests for gems_craft_hybrid parsing: HybridSystemSchema, and the hybrid-only
 area-connection / thermal-capacity-connection fields on the base PortTypeSchema."""
 
+import io
 from pathlib import Path
 from typing import Any, Dict
 
@@ -84,6 +85,22 @@ def test_parse_yaml_hybrid_system_reads_hybrid_fields() -> None:
     assert system.area_connections is not None
     assert system.thermal_capacity_connections is not None
     assert system == _load_hybrid_system(FIXTURES / "hybrid_system.yml")
+
+
+def test_hybrid_system_duplicate_component_ids_raises() -> None:
+    """Parsing a hybrid system also runs the unique component id check."""
+    yaml_system = """\
+system:
+  components:
+    - id: generator
+      model: lib.generator
+    - id: generator
+      model: lib.demand
+"""
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        parse_yaml_hybrid_system(io.StringIO(yaml_system))
 
 
 # ---------------------------------------------------------------------------
@@ -344,3 +361,22 @@ def test_load_hybrid_system_parses_thermal_capacity_connections() -> None:
     assert conn.thermal_component == ThermalComponentSchema(
         area="fr", cluster_id="nuclear1"
     )
+
+
+def test_parse_yaml_hybrid_system_rejects_area_connections_outside_system() -> None:
+    system = """
+system:
+  id: my_system
+  components:
+    - id: gen
+      model: lib.generator
+  connections: []
+area-connections:
+  - component: gen
+    port: balance_port
+    area: area1
+"""
+    with pytest.raises(
+        ValueError, match=r"area-connections\n\s+Extra inputs are not permitted"
+    ):
+        parse_yaml_hybrid_system(io.StringIO(system))
