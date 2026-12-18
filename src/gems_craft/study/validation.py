@@ -17,7 +17,7 @@ into its runtime objects) and from `study.py` (which only holds them together)
 — mirroring `optim_config/parsing.py` and `optim_config/validation.py`.
 """
 
-from typing import Dict, Set
+from typing import Dict, List, Optional, Set
 
 from gems_craft.model import Model
 from gems_craft.model.library import Library
@@ -52,6 +52,17 @@ def _check_set_elements(instance: SetInstanceSchema) -> None:
         raise ValueError(f"Set '{instance.id}' has an element containing '|'.")
 
 
+def _instances_by_id(
+    instances: Optional[List[SetInstanceSchema]], where: str
+) -> Dict[str, SetInstanceSchema]:
+    by_id: Dict[str, SetInstanceSchema] = {}
+    for instance in instances or []:
+        if instance.id in by_id:
+            raise ValueError(f"Set '{instance.id}' is instantiated twice in {where}.")
+        by_id[instance.id] = instance
+    return by_id
+
+
 def check_custom_sets(
     input_study: SystemSchema,
     model_dict: Dict[str, Model],
@@ -64,21 +75,25 @@ def check_custom_sets(
         `sets_used_by_model`) is instantiated at the system level;
       - every local set actually used by a component's model is instantiated
         by that component;
+      - no set is instantiated twice at the same level;
       - every instantiated set's element list is duplicate-free (an empty
         list is a valid, if degenerate, set) and has no element containing
         '|';
       - every instantiated global set is declared by some library, and every
         locally instantiated set is a local set of the component's model.
     """
-    used_models = [
-        model_dict[c.model] for c in input_study.components if c.model in model_dict
-    ]
+    # Unknown models are reported by check_component_models.
+    used_sets = {
+        model_id: sets_used_by_model(model_dict[model_id])
+        for model_id in {c.model for c in input_study.components}
+        if model_id in model_dict
+    }
 
     used_global_sets: Set[str] = set()
-    for model in used_models:
-        used_global_sets |= sets_used_by_model(model) - model.local_sets
+    for model_id, sets in used_sets.items():
+        used_global_sets |= sets - model_dict[model_id].local_sets
 
-    instantiated_global = {s.id: s for s in (input_study.sets or [])}
+    instantiated_global = _instances_by_id(input_study.sets, "the system")
     missing_global = used_global_sets - instantiated_global.keys()
     if missing_global:
         raise ValueError(
@@ -97,13 +112,13 @@ def check_custom_sets(
         _check_set_elements(s)
 
     for component in input_study.components:
-        component_model = model_dict.get(component.model)
-        if component_model is None:
-            continue  # reported by check_component_models
-        used_local_sets = (
-            sets_used_by_model(component_model) & component_model.local_sets
+        if component.model not in used_sets:
+            continue
+        component_model = model_dict[component.model]
+        used_local_sets = used_sets[component.model] & component_model.local_sets
+        instantiated_local = _instances_by_id(
+            component.sets, f"component '{component.id}'"
         )
-        instantiated_local = {s.id: s for s in (component.sets or [])}
         unknown_local = instantiated_local.keys() - component_model.local_sets
         if unknown_local:
             raise ValueError(

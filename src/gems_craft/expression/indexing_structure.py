@@ -37,9 +37,6 @@ class IndexingStructure:
     def is_scenario_varying(self) -> bool:
         return self.scenario
 
-    def is_time_scenario_varying(self) -> bool:
-        return self.is_time_varying() and self.is_scenario_varying()
-
     def is_constant(self) -> bool:
         return (
             (not self.is_time_varying())

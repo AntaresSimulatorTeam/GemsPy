@@ -15,12 +15,23 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TextIO, Type, TypeVar, Union, overload
+from typing import (
+    Any,
+    Dict,
+    Generic,
+    List,
+    Optional,
+    TextIO,
+    Type,
+    TypeVar,
+    Union,
+    overload,
+)
 
 from pydantic import Field, ValidationError, field_validator, model_validator
-from yaml import safe_dump, safe_load
+from yaml import safe_dump
 
-from gems_craft.utils import ModifiedBaseModel
+from gems_craft.utils import ModifiedBaseModel, load_yaml
 
 
 class PortConnectionsSchema(ModifiedBaseModel):
@@ -83,6 +94,17 @@ class SetInstanceSchema(ModifiedBaseModel):
     id: str
     elements: Union[List[Union[str, int]], str]
 
+    @field_validator("elements", mode="before")
+    @classmethod
+    def _reject_booleans(cls, v: object) -> object:
+        # YAML reads NO, yes, on, off... as booleans, which would become 0 or 1.
+        if isinstance(v, list) and any(isinstance(e, bool) for e in v):
+            raise ValueError(
+                f"Set elements {v} contain a YAML boolean (from NO, yes, on, "
+                "off...): quote the element, e.g. 'NO'."
+            )
+        return v
+
     @field_validator("elements", mode="after")
     @classmethod
     def _expand_range(
@@ -122,6 +144,10 @@ class SystemSchema(ModifiedBaseModel):
 _S = TypeVar("_S", bound=SystemSchema)
 
 
+class SystemFileSchema(ModifiedBaseModel, Generic[_S]):
+    system: _S
+
+
 @overload
 def load_input_system(input_study: Path) -> SystemSchema: ...
 @overload
@@ -131,7 +157,7 @@ def load_input_system(
 ) -> SystemSchema:
     try:
         with input_study.open() as f:
-            return schema.model_validate(safe_load(f))
+            return schema.model_validate(load_yaml(f))
     except ValidationError as e:
         raise ValueError(f"An error occurred during parsing: {e}")
 
@@ -143,8 +169,11 @@ def parse_yaml_system(input_study: TextIO, schema: Type[_S]) -> _S: ...
 def parse_yaml_system(
     input_study: TextIO, schema: Type[SystemSchema] = SystemSchema
 ) -> SystemSchema:
-    tree = safe_load(input_study)
-    return schema.model_validate(tree["system"])
+    try:
+        return SystemFileSchema[schema].model_validate(load_yaml(input_study)).system  # type: ignore[valid-type]
+    except ValidationError as e:
+        name = getattr(input_study, "name", "<string>")
+        raise ValueError(f"Invalid system file {name}: {e}") from e
 
 
 def write_yaml_system(system: SystemSchema, path: Path) -> None:
