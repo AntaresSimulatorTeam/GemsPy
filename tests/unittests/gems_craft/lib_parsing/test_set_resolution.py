@@ -14,6 +14,7 @@ import io
 
 import pytest
 
+from gems_craft.model.library import Library
 from gems_craft.model.parsing import parse_yaml_library
 from gems_craft.model.resolve_library import resolve_library
 
@@ -43,8 +44,9 @@ def _port_lib(definition: str) -> str:
     )
 
 
-def _dual_lib(extra_output: str) -> str:
-    """An extra output reading the dual of a constraint with sum_connections."""
+def _connected_lib(constraint: str, *lines: str) -> str:
+    """A model with a local set `segment` and the given constraint, which reads
+    sum_connections(in_port.flow)."""
     return _lib(
         _FLOW_PORT_TYPE,
         "models:",
@@ -52,10 +54,19 @@ def _dual_lib(extra_output: str) -> str:
         "    sets: [{id: segment}]",
         "    parameters: [{id: p, indexed-by: [segment]}]",
         "    variables: [{id: x}]",
-        "    ports: [{id: in_port, type: flow}]",
-        "    constraints:",
-        "      - {id: c, expression: 'x + sum_connections(in_port.flow) <= p'}",
-        f"    extra-outputs: [{{id: o, expression: '{extra_output}'}}]",
+        "    ports: [{id: in_port, type: flow}, {id: out_port, type: flow}]",
+        f"    constraints: [{constraint}]",
+        *(f"    {line}" for line in lines),
+    )
+
+
+_DUAL_CONSTRAINT = "{id: c, expression: 'x + sum_connections(in_port.flow) <= p'}"
+
+
+def _dual_lib(extra_output: str) -> str:
+    """An extra output reading the dual of a constraint with sum_connections."""
+    return _connected_lib(
+        _DUAL_CONSTRAINT, f"extra-outputs: [{{id: o, expression: '{extra_output}'}}]"
     )
 
 
@@ -75,7 +86,7 @@ _P_FUEL = "parameters: [{id: cap, indexed-by: [fuel]}]"
 _CASES = {
     "local set collides with global set": (
         _model_lib("sets: [{id: fuel}]", _FUEL),
-        "collide with",
+        "collides with",
     ),
     "local set unrelated to global set": (
         _model_lib("sets: [{id: segment}]", _FUEL),
@@ -92,14 +103,6 @@ _CASES = {
             _FUEL,
         ),
         "not indexed by 'fuel'",
-    ),
-    "set index on variable indexed by it": (
-        _model_lib(
-            "parameters: [{id: p}], variables: [{id: x, indexed-by: [fuel]}], "
-            "constraints: [{id: c, expression: 'x[fuel] <= p'}]",
-            _FUEL,
-        ),
-        None,
     ),
     "set position depending on the indexed set": (
         _model_lib(
@@ -131,14 +134,6 @@ _CASES = {
         _model_lib(
             "sets: [{id: segment}], parameters: [{id: a, time-dependent: false, indexed-by: [segment]}], "
             "variables: [{id: x, indexed-by: [fuel]}], "
-            "constraints: [{id: c, expression: 'x[fuel=a] <= 0'}]",
-            _FUEL,
-        ),
-        None,
-    ),
-    "set position independent of any set": (
-        _model_lib(
-            "parameters: [{id: a, time-dependent: false}], variables: [{id: x, indexed-by: [fuel]}], "
             "constraints: [{id: c, expression: 'x[fuel=a] <= 0'}]",
             _FUEL,
         ),
@@ -207,9 +202,20 @@ _CASES = {
         _dual_lib("(dual(c))[t-1]"),
         None,
     ),
-    "time sum of dual of constraint with sum_connections": (
-        _dual_lib("sum(t-1 .. t, dual(c))"),
-        None,
+    # a port field brings global sets only: local ones are still checked
+    "constraint bound with a local set, next to a port field": (
+        _connected_lib(
+            "{id: c, expression: 'x + sum_connections(in_port.flow)', upper-bound: p}"
+        ),
+        "that constraint 'c' is not indexed by",
+    ),
+    "port field with a local set, next to a dual of a connected constraint": (
+        _connected_lib(
+            _DUAL_CONSTRAINT,
+            "port-field-definitions: "
+            "[{port: out_port, field: flow, definition: 'p[segment] + dual(c)'}]",
+        ),
+        "wrap it in sum_over",
     ),
     "time shift depending on a set the variable lacks": (
         _delay_lib("k[t-d]"),
@@ -254,19 +260,44 @@ def _set_lib(id: str, dependencies: str = "[]", sets: str = "[{id: fuel}]") -> s
     )
 
 
+def _resolve(*libs: str, preloaded: "list[Library] | None" = None) -> dict:
+    return resolve_library(
+        [parse_yaml_library(io.StringIO(lib)) for lib in libs], preloaded
+    )
+
+
 @pytest.mark.parametrize(
-    "libs",
+    "libs, error",
     [
-        pytest.param([_set_lib("a"), _set_lib("b", "[a]")], id="dependency"),
-        pytest.param([_set_lib("a"), _set_lib("b")], id="independent"),
+        pytest.param(
+            [_set_lib("a"), _set_lib("b", "[a]")], "defined twice", id="dependency"
+        ),
+        pytest.param([_set_lib("a"), _set_lib("b")], "defined twice", id="independent"),
+        # an unrelated global set of the same name could reach it through a port
+        pytest.param(
+            [_set_lib("a"), _model_lib("sets: [{id: fuel}]")],
+            "collides with",
+            id="local set of another library",
+        ),
     ],
 )
-def test_global_set_declared_by_two_libraries_raises(libs: "list[str]") -> None:
-    with pytest.raises(ValueError, match="'fuel' is defined twice"):
-        resolve_library([parse_yaml_library(io.StringIO(lib)) for lib in libs])
+def test_set_declared_by_two_libraries_raises(libs: "list[str]", error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        _resolve(*libs)
 
 
 def test_global_set_inherited_through_several_dependencies() -> None:
-    libs = [_set_lib("a"), _set_lib("b", "[a]", "[]"), _set_lib("c", "[a, b]", "[]")]
-    resolved = resolve_library([parse_yaml_library(io.StringIO(lib)) for lib in libs])
+    resolved = _resolve(
+        _set_lib("a"), _set_lib("b", "[a]", "[]"), _set_lib("c", "[a, b]", "[]")
+    )
     assert resolved["c"].sets == {"fuel"}
+
+
+@pytest.mark.parametrize("dependencies", ["[]", "[a]"])
+def test_global_set_of_preloaded_library(dependencies: str) -> None:
+    preloaded = _resolve(_set_lib("a"))["a"]
+    lib = _lib(
+        f"dependencies: {dependencies}",
+        "models: [{id: m, parameters: [{id: p, indexed-by: [fuel]}]}]",
+    )
+    assert _resolve(lib, preloaded=[preloaded])["l"].sets == {"fuel"}

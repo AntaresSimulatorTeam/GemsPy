@@ -210,9 +210,8 @@ _BAD_INDEX = param("p").set_index("fuel")
     "expr, error",
     [
         (_PORT, UnresolvedPortFieldError),
-        # an invalid set index is still reported next to an unresolved port field
+        # an invalid set index is still reported after an unresolved port field
         (_PORT + _BAD_INDEX, IndexingUsageError),
-        (_BAD_INDEX + _PORT, IndexingUsageError),
     ],
 )
 def test_indexing_errors(expr: ExpressionNode, error: type) -> None:

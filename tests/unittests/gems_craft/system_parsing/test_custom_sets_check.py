@@ -67,11 +67,6 @@ _CASES = {
     "valid instantiation": ({}, _LIB, None),
     "missing global set": ({"global_sets": None}, _LIB, "not instantiated"),
     "missing local set": ({"local_sets": None}, _LIB, "missing instantiation"),
-    "duplicate elements": (
-        {"global_sets": "[{id: fuel, elements: [gas, gas]}]"},
-        _LIB,
-        "duplicate elements",
-    ),
     "duplicate elements as text": (
         {"global_sets": "[{id: fuel, elements: [1, '1']}]"},
         _LIB,

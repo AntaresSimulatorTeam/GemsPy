@@ -78,9 +78,13 @@ class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
     Computes the time, scenario and custom-set dimensions an expression varies over.
     Raises IndexingUsageError when a set index targets a set the operand is not
     indexed by.
+
+    With `ignore_port_fields`, port fields count as constant and set usage is not
+    checked: the result is then exact on local sets only, which never cross a port.
     """
 
     context: IndexingStructureProvider
+    ignore_port_fields: bool = False
 
     def literal(self, node: LiteralNode) -> IndexingStructure:
         return IndexingStructure(False, False)
@@ -165,7 +169,7 @@ class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
 
     def set_index(self, node: SetIndexNode) -> IndexingStructure:
         inner = visit(node.operand, self)
-        if node.set_id not in inner.sets:
+        if node.set_id not in inner.sets and not self.ignore_port_fields:
             raise IndexingUsageError(
                 f"'{node.set_id}' index applied to '{print_expr(node.operand)}', "
                 f"which is not indexed by '{node.set_id}'."
@@ -188,7 +192,7 @@ class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
 
     def sum_over(self, node: SumOverNode) -> IndexingStructure:
         inner = visit(node.operand, self)
-        if node.set_id not in inner.sets:
+        if node.set_id not in inner.sets and not self.ignore_port_fields:
             warnings.warn(
                 f"sum_over({node.set_id}, ...) applied to "
                 f"'{print_expr(node.operand)}', which is not indexed by "
@@ -201,11 +205,15 @@ class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
         return IndexingStructure(inner.time, False, inner.sets)
 
     def port_field(self, node: PortFieldNode) -> IndexingStructure:
+        if self.ignore_port_fields:
+            return IndexingStructure(False, False)
         raise UnresolvedPortFieldError(
             "Port fields must be resolved before computing indexing structure."
         )
 
     def port_field_aggregator(self, node: PortFieldAggregatorNode) -> IndexingStructure:
+        if self.ignore_port_fields:
+            return IndexingStructure(False, False)
         raise UnresolvedPortFieldError(
             "Port fields aggregators must be resolved before computing indexing structure."
         )
@@ -242,6 +250,8 @@ class IndexingVisitor(ExpressionVisitor[IndexingStructure]):
 
 
 def compute_indexation(
-    expression: ExpressionNode, provider: IndexingStructureProvider
+    expression: ExpressionNode,
+    provider: IndexingStructureProvider,
+    ignore_port_fields: bool = False,
 ) -> IndexingStructure:
-    return visit(expression, IndexingVisitor(provider))
+    return visit(expression, IndexingVisitor(provider, ignore_port_fields))

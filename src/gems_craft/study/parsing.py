@@ -83,6 +83,17 @@ class SetInstanceSchema(ModifiedBaseModel):
     id: str
     elements: Union[List[Union[str, int]], str]
 
+    @field_validator("elements", mode="before")
+    @classmethod
+    def _reject_booleans(cls, v: object) -> object:
+        # YAML reads NO, yes, on, off... as booleans, which would become 0 or 1.
+        if isinstance(v, list) and any(isinstance(e, bool) for e in v):
+            raise ValueError(
+                f"Set elements {v} contain a YAML boolean (from NO, yes, on, "
+                "off...): quote the element, e.g. 'NO'."
+            )
+        return v
+
     @field_validator("elements", mode="after")
     @classmethod
     def _expand_range(

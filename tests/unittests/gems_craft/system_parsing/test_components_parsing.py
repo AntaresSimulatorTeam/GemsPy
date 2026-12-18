@@ -410,9 +410,11 @@ def test_parse_yaml_system_sets_and_indexed_by() -> None:
     [
         ("not-a-range", "Invalid elements range"),
         ("5..2", "Range start must be"),
+        # YAML reads NO as False, which would become 0
+        ("[FR, NO]", "YAML boolean"),
     ],
 )
-def test_set_instance_invalid_range_raises(elements: str, error: str) -> None:
+def test_set_instance_invalid_elements_raises(elements: str, error: str) -> None:
     system_yaml = f"system:\n  sets:\n    - id: fuel\n      elements: {elements}\n  components: []\n"
     with pytest.raises(ValueError, match=error):
         parse_yaml_system(io.StringIO(system_yaml))

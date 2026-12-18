@@ -82,13 +82,16 @@ def check_custom_sets(
       - every instantiated global set is declared by some library, and every
         locally instantiated set is a local set of the component's model.
     """
-    used_models = [
-        model_dict[c.model] for c in input_study.components if c.model in model_dict
-    ]
+    # Unknown models are reported by check_component_models.
+    used_sets = {
+        model_id: sets_used_by_model(model_dict[model_id])
+        for model_id in {c.model for c in input_study.components}
+        if model_id in model_dict
+    }
 
     used_global_sets: Set[str] = set()
-    for model in used_models:
-        used_global_sets |= sets_used_by_model(model) - model.local_sets
+    for model_id, sets in used_sets.items():
+        used_global_sets |= sets - model_dict[model_id].local_sets
 
     instantiated_global = _instances_by_id(input_study.sets, "the system")
     missing_global = used_global_sets - instantiated_global.keys()
@@ -109,12 +112,10 @@ def check_custom_sets(
         _check_set_elements(s)
 
     for component in input_study.components:
-        component_model = model_dict.get(component.model)
-        if component_model is None:
-            continue  # reported by check_component_models
-        used_local_sets = (
-            sets_used_by_model(component_model) & component_model.local_sets
-        )
+        if component.model not in used_sets:
+            continue
+        component_model = model_dict[component.model]
+        used_local_sets = used_sets[component.model] & component_model.local_sets
         instantiated_local = _instances_by_id(
             component.sets, f"component '{component.id}'"
         )

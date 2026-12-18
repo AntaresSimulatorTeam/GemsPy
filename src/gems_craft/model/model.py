@@ -72,11 +72,13 @@ def _make_structure_provider(
     parameters: Dict[str, Parameter],
     variables: Dict[str, Variable],
     constraints: Optional[Dict[str, Constraint]] = None,
+    ignore_port_fields: bool = False,
 ) -> IndexingStructureProvider:
     # Pre-compute constraint structures using a params/vars-only base provider.
     # Constraint expressions cannot contain dual()/reduced_cost(), so the base
     # provider's get_constraint_structure is never invoked during this step.
     # None: the constraint contains unresolved port fields (sum_connections).
+    # With `ignore_port_fields`, structures are partial (see IndexingVisitor).
     constraint_structures: Dict[str, Optional[IndexingStructure]] = {}
     if constraints:
 
@@ -94,8 +96,10 @@ def _make_structure_provider(
 
         base = _BaseProvider()
         for cname, c in constraints.items():
-            constraint_structures[cname] = _safe_indexation(
-                c.expression, base, f"constraint '{cname}'"
+            constraint_structures[cname] = (
+                compute_indexation(c.expression, base, ignore_port_fields=True)
+                if ignore_port_fields
+                else _safe_indexation(c.expression, base, f"constraint '{cname}'")
             )
 
     class Provider(IndexingStructureProvider):
@@ -115,6 +119,32 @@ def _make_structure_provider(
             return structure
 
     return Provider()
+
+
+@dataclass(frozen=True)
+class _ModelProviders:
+    """The structure providers of a model, built once for all its checks."""
+
+    strict: IndexingStructureProvider
+    lenient: IndexingStructureProvider  # ignores port fields
+    local_sets: FrozenSet[str]
+
+    def local_sets_of(self, expr: ExpressionNode) -> FrozenSet[str]:
+        """Local sets indexing *expr*, known even next to a port field, since no
+        port field carries a local set."""
+        structure = compute_indexation(expr, self.lenient, ignore_port_fields=True)
+        return structure.sets & self.local_sets
+
+
+def _model_providers(model: "Model") -> _ModelProviders:
+    constraints = {c.name: c for c in model.get_all_constraints()}
+    return _ModelProviders(
+        strict=_make_structure_provider(model.parameters, model.variables, constraints),
+        lenient=_make_structure_provider(
+            model.parameters, model.variables, constraints, ignore_port_fields=True
+        ),
+        local_sets=model.local_sets,
+    )
 
 
 def _normalize_objective_contributions(
@@ -165,19 +195,12 @@ def _normalize_objective_contributions(
 
 
 def _is_objective_contribution_valid(
-    model: "Model", objective_contribution: ExpressionNode
+    objective_contribution: ExpressionNode, provider: IndexingStructureProvider
 ) -> bool:
     if not is_linear(objective_contribution):
         raise ValueError("Objective contribution must be a linear expression.")
 
-    data_structure_provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {**model.constraints, **model.binding_constraints},
-    )
-    objective_structure = compute_indexation(
-        objective_contribution, data_structure_provider
-    )
+    objective_structure = compute_indexation(objective_contribution, provider)
 
     if objective_structure != IndexingStructure(time=False, scenario=False):
         raise ValueError("Objective contribution should be a real-valued expression.")
@@ -188,16 +211,21 @@ def _is_objective_contribution_valid(
 def _check_bound_sets(
     bound_expr: ExpressionNode,
     owner_sets: Optional[FrozenSet[str]],
+    owner_local_sets: FrozenSet[str],
     owner: str,
     kind: str,
-    provider: IndexingStructureProvider,
+    providers: _ModelProviders,
 ) -> None:
     """A bound may not be indexed by a set its owner is not indexed by.
-    `owner_sets` is None when the owner's structure is not known yet."""
-    structure = _safe_indexation(bound_expr, provider, f"{kind.lower()} of {owner}")
+    `owner_sets` is None when the owner contains a port field."""
+    structure = _safe_indexation(
+        bound_expr, providers.strict, f"{kind.lower()} of {owner}"
+    )
     if structure is None or owner_sets is None:
-        return
-    stray = structure.sets - owner_sets
+        # A port field may bring global sets, never local ones: check those only.
+        stray = providers.local_sets_of(bound_expr) - owner_local_sets
+    else:
+        stray = structure.sets - owner_sets
     if stray:
         raise ValueError(
             f"{kind} of {owner} is indexed by set(s) {sorted(stray)} "
@@ -206,17 +234,15 @@ def _check_bound_sets(
 
 
 def _check_local_set_crosses_port(
-    definition: PortFieldDefinition,
-    local_sets: FrozenSet[str],
-    provider: IndexingStructureProvider,
+    definition: PortFieldDefinition, providers: _ModelProviders
 ) -> None:
     port_field = f"{definition.port_field.port_name}.{definition.port_field.field_name}"
-    structure = _safe_indexation(
-        definition.definition, provider, f"port field definition '{port_field}'"
+    _safe_indexation(
+        definition.definition,
+        providers.strict,
+        f"port field definition '{port_field}'",
     )
-    if structure is None:
-        return
-    crossing = structure.sets & local_sets
+    crossing = providers.local_sets_of(definition.definition)
     if crossing:
         raise ValueError(
             f"Port field definition for '{port_field}' is still indexed by local "
@@ -225,37 +251,33 @@ def _check_local_set_crosses_port(
         )
 
 
-def _check_model_set_indexing(model: "Model") -> None:
-    provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {**model.constraints, **model.binding_constraints},
-    )
-
+def _check_model_set_indexing(model: "Model", providers: _ModelProviders) -> None:
     for c in model.get_all_constraints():
         owner = f"constraint '{c.name}'"
-        expr_structure = _safe_indexation(c.expression, provider, owner)
+        expr_structure = _safe_indexation(c.expression, providers.strict, owner)
         expr_sets = expr_structure.sets if expr_structure is not None else None
-        _check_bound_sets(c.lower_bound, expr_sets, owner, "Lower bound", provider)
-        _check_bound_sets(c.upper_bound, expr_sets, owner, "Upper bound", provider)
-
-    for oid, expr in (model.objective_contributions or {}).items():
-        _safe_indexation(expr, provider, f"objective contribution '{oid}'")
+        expr_local_sets = providers.local_sets_of(c.expression)
+        for kind, bound in (
+            ("Lower bound", c.lower_bound),
+            ("Upper bound", c.upper_bound),
+        ):
+            _check_bound_sets(bound, expr_sets, expr_local_sets, owner, kind, providers)
 
     for eo_id, eo_expr in (model.extra_outputs or {}).items():
-        _safe_indexation(eo_expr, provider, f"extra-output '{eo_id}'")
+        _safe_indexation(eo_expr, providers.strict, f"extra-output '{eo_id}'")
 
     for var in model.variables.values():
         owner = f"variable '{var.name}'"
-        for kind, bound in (
+        sets = var.structure.sets
+        for kind, var_bound in (
             ("Lower bound", var.lower_bound),
             ("Upper bound", var.upper_bound),
         ):
-            if bound is not None:
-                _check_bound_sets(bound, var.structure.sets, owner, kind, provider)
+            if var_bound is not None:
+                _check_bound_sets(var_bound, sets, sets, owner, kind, providers)
 
     for definition in model.port_fields_definitions.values():
-        _check_local_set_crosses_port(definition, model.local_sets, provider)
+        _check_local_set_crosses_port(definition, providers)
 
 
 def _iter_nodes(node: ExpressionNode) -> Iterator[ExpressionNode]:
@@ -322,28 +344,31 @@ def _index_amounts(
             yield bound, value
 
 
-def _check_index_amounts(model: "Model") -> None:
+def _check_index_amounts(model: "Model", provider: IndexingStructureProvider) -> None:
     """A time shift, time index, time sum bound (an absolute bound, or the
     offset of a bound relative to ``t``), set index (``x[fuel=a]``) or set shift
     (``x[fuel+a]``) must be time-independent and contain no variable, port field
-    or time operator. A time shift, time index or time sum with bounds must
-    apply to an expression that depends on time (``sum(y)`` need not). This
-    depends on the declared structure only, not on the data."""
-    provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {c.name: c for c in model.get_all_constraints()},
-    )
+    or time operator; a set index or shift must not depend on the indexed set.
+    A time shift, time index or time sum with bounds must apply to an
+    expression that depends on time (``sum(y)`` need not). This depends on the
+    declared structure only, not on the data."""
     for where, expr in _model_expressions(model):
         for node in _iter_nodes(expr):
             if isinstance(node, SetIndexNode):
                 for kind, value in (
-                    ("set index", node.position),
-                    ("set shift", node.relative_shift),
+                    ("index", node.position),
+                    ("shift", node.relative_shift),
                 ):
-                    if value is not None:
-                        prefix = f"Model '{model.id}', {where}: the {kind} '{print_expr(value)}'"
-                        _check_index_amount(prefix, value, provider, where)
+                    if value is None:
+                        continue
+                    amount = f"'{print_expr(value)}'"
+                    prefix = f"Model '{model.id}', {where}: the set {kind} {amount}"
+                    structure = _check_index_amount(prefix, value, provider, where)
+                    if structure is not None and node.set_id in structure.sets:
+                        raise ValueError(
+                            f"Model '{model.id}', {where}: the '{node.set_id}' "
+                            f"{kind} {amount} depends on '{node.set_id}', but must not."
+                        )
                 continue
             if not isinstance(node, (TimeShiftNode, TimeEvalNode, TimeSumNode)):
                 continue
@@ -373,9 +398,10 @@ def _check_index_amount(
     value: ExpressionNode,
     provider: IndexingStructureProvider,
     where: str,
-) -> None:
-    """The variable, port field and time operator checks are only reachable from
-    the Python API: the grammar already rejects them in YAML libraries."""
+) -> Optional[IndexingStructure]:
+    """Returns the structure of *value* (None next to a port field). The
+    variable, port field and time operator checks are only reachable from the
+    Python API: the grammar already rejects them in YAML libraries."""
     nodes = list(_iter_nodes(value))
     if any(isinstance(n, (PortFieldNode, PortFieldAggregatorNode)) for n in nodes):
         raise ValueError(f"{prefix} cannot contain a port field.")
@@ -386,7 +412,7 @@ def _check_index_amount(
         raise ValueError(f"{prefix} cannot contain a time operator.")
     structure = _safe_indexation(value, provider, where)
     if structure is None or not structure.time:
-        return
+        return structure
     names = sorted(
         {
             n.name
@@ -400,36 +426,6 @@ def _check_index_amount(
         + ", ".join(f"'{name}'" for name in names)
         + " with `time-dependent: false`."
     )
-
-
-def _check_set_amounts(model: "Model") -> None:
-    """The position (``x[fuel=a]``) or shift (``x[fuel+a]``) of a set index must
-    not depend on the indexed set."""
-    provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {c.name: c for c in model.get_all_constraints()},
-    )
-    for where, expr in _model_expressions(model):
-        for node in _iter_nodes(expr):
-            if not isinstance(node, SetIndexNode):
-                continue
-            for kind, amount in (
-                ("index", node.position),
-                ("shift", node.relative_shift),
-            ):
-                if amount is None:
-                    continue
-                try:
-                    sets = compute_indexation(amount, provider).sets
-                except UnresolvedPortFieldError:
-                    continue  # structure known once ports are resolved
-                if node.set_id in sets:
-                    raise ValueError(
-                        f"Model '{model.id}', {where}: the '{node.set_id}' {kind} "
-                        f"'{print_expr(amount)}' depends on '{node.set_id}', "
-                        "but must not."
-                    )
 
 
 @dataclass(frozen=True)
@@ -471,14 +467,14 @@ class Model:
     local_sets: FrozenSet[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
-        _check_index_amounts(self)
+        providers = _model_providers(self)
+        _check_index_amounts(self, providers.strict)
         # Validate each contribution if present
         if self.objective_contributions:
             for expr in self.objective_contributions.values():
-                _is_objective_contribution_valid(self, expr)
+                _is_objective_contribution_valid(expr, providers.strict)
 
-        _check_model_set_indexing(self)
-        _check_set_amounts(self)
+        _check_model_set_indexing(self, providers)
 
         for definition in self.port_fields_definitions.values():
             port_name = definition.port_field.port_name
