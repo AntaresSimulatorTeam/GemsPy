@@ -10,10 +10,19 @@
 #
 # This file is part of the Antares project.
 
+from pathlib import Path
+from typing import Any, Dict, List
+
 import pytest
 from pydantic import ValidationError
 
-from gems_craft.optim_config.parsing import ResolutionConfig, ResolutionMode
+from gems_craft.optim_config.parsing import (
+    OptimConfig,
+    ResolutionConfig,
+    ResolutionMode,
+    check_block_schedule,
+    load_optim_config,
+)
 
 # ---------------------------------------------------------------------------
 # Defaults and parsing
@@ -114,6 +123,31 @@ def test_block_overlap_greater_than_block_length_rejected() -> None:
             block_length=10,
             block_overlap=11,
         )
+
+
+# ---------------------------------------------------------------------------
+# smallest_overlap
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("block_overlap", [0, 1, 4, 9])
+def test_smallest_overlap_is_block_overlap(block_overlap: int) -> None:
+    cfg = ResolutionConfig(
+        mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+        block_length=10,
+        block_overlap=block_overlap,
+    )
+    assert cfg.smallest_overlap == block_overlap
+
+
+def test_smallest_overlap_outside_sequential_is_zero() -> None:
+    assert ResolutionConfig().smallest_overlap == 0
+    assert (
+        ResolutionConfig(
+            mode=ResolutionMode.PARALLEL_SUBPROBLEMS, block_length=10
+        ).smallest_overlap
+        == 0
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -227,3 +261,109 @@ def test_sequential_mode_still_accepts_both_fields() -> None:
         carry_over_length=2,
     )
     assert cfg.effective_carry_over_length == 2
+
+
+# ---------------------------------------------------------------------------
+# block-schedule: check_block_schedule and smallest overlap
+# ---------------------------------------------------------------------------
+
+# Auctions at 10h, 12h, 15h and 22h every day.
+_SCHEDULE = {"period": 24, "starts": [10, 12, 15, 22]}
+
+
+def _resolution(**fields: Any) -> Dict[str, Any]:
+    return {
+        "mode": "sequential-subproblems",
+        "block-length": 36,
+        "block-schedule": _SCHEDULE,
+        "carry-over-length": 4,
+        **fields,
+    }
+
+
+def _errors(resolution: Dict[str, Any], **config: Any) -> List[str]:
+    errors: List[str] = []
+    check_block_schedule(
+        OptimConfig.model_validate({"resolution": resolution, **config}), errors
+    )
+    return errors
+
+
+def test_block_schedule_rejected_outside_sequential() -> None:
+    with pytest.raises(ValidationError, match="'block-schedule' only applies"):
+        ResolutionConfig.model_validate(
+            {"mode": "frontal", "block-length": 36, "block-schedule": _SCHEDULE}
+        )
+
+
+def test_valid_block_schedule_has_no_error() -> None:
+    assert _errors(_resolution()) == []
+
+
+@pytest.mark.parametrize(
+    "fields, message",
+    [
+        ({"block-overlap": 0}, "cannot be combined"),
+        ({"block-schedule": {"period": 0, "starts": [0]}}, "'period' must be >= 1"),
+        ({"block-schedule": {"period": 24, "starts": []}}, "must not be empty"),
+        ({"block-schedule": {"period": 24, "starts": [10, 24]}}, "in [0, 24)"),
+        ({"block-schedule": {"period": 24, "starts": [10, 10]}}, "strictly increasing"),
+        # From 22h to 10h the next day is 12 timesteps: more than a block of 10.
+        ({"block-length": 10, "carry-over-length": 0}, "in no block"),
+        ({"carry-over-length": None}, "'carry-over-length' is required"),
+        (
+            {"carry-over-length": 25},
+            "'carry-over-length' (25) must be <= the smallest overlap of "
+            "'block-schedule' (24, between the blocks starting at 22 and 10)",
+        ),
+    ],
+)
+def test_invalid_block_schedule(fields: Dict[str, Any], message: str) -> None:
+    resolution = {k: v for k, v in _resolution(**fields).items() if v is not None}
+    (error,) = _errors(resolution)
+    assert message in error
+
+
+def test_per_variable_lengths_must_fit_in_the_block_schedule() -> None:
+    (error,) = _errors(
+        _resolution(),
+        models=[
+            {
+                "id": "lib.thermal",
+                "carry-over": {"variables": [{"id": "on", "length": 25}]},
+            }
+        ],
+    )
+    assert error.startswith("model 'lib.thermal', variable 'on': 'length' (25)")
+
+
+def test_load_optim_config_checks_the_block_schedule(tmp_path: Path) -> None:
+    path = tmp_path / "optim-config.yml"
+    path.write_text(
+        "resolution:\n"
+        "  mode: sequential-subproblems\n"
+        "  block-length: 36\n"
+        "  block-schedule:\n"
+        "    period: 24\n"
+        "    starts: [10, 12, 15, 22]\n"
+    )
+    with pytest.raises(ValueError, match="'carry-over-length' is required"):
+        load_optim_config(path)
+
+
+@pytest.mark.parametrize(
+    "schedule, expected",
+    [
+        # 36 minus the largest gap, across the period: 22h -> 10h (12).
+        (_SCHEDULE, 24),
+        # 36 minus the largest gap, inside the period: 0h -> 20h (20).
+        ({"period": 24, "starts": [0, 20]}, 16),
+    ],
+)
+def test_smallest_overlap_of_a_block_schedule(
+    schedule: Dict[str, Any], expected: int
+) -> None:
+    cfg = ResolutionConfig.model_validate(
+        _resolution(**{"block-schedule": schedule, "carry-over-length": 0})
+    )
+    assert cfg.smallest_overlap == expected

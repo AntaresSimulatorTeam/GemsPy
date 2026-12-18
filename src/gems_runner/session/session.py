@@ -11,6 +11,7 @@
 # This file is part of the Antares project.
 
 import gc
+import itertools
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 from uuid import uuid4
@@ -20,12 +21,18 @@ import xarray as xr
 
 from gems_craft.optim_config.parsing import (
     OptimConfig,
+    ResolutionConfig,
     ResolutionMode,
 )
 from gems_craft.optim_config.validation import validate_optim_config
 from gems_craft.study.folder import load_study
 from gems_craft.study.parsing import OutputFormat
 from gems_craft.study.study import Study
+from gems_runner.simulation.carry_over import (
+    CarryOverLengths,
+    CarryOverLengthTable,
+    evaluate_carry_over_lengths,
+)
 from gems_runner.simulation.heuristic_runner import (
     apply_thermal_heuristics,
     should_apply_heuristics,
@@ -41,6 +48,39 @@ from gems_runner.simulation.table_schema import _empty_frame
 from gems_runner.simulation.time_block import TimeBlock
 
 SIMULATION_TABLE_FOLDER = "simulation_table"
+
+
+def scheduled_starts(resolution: ResolutionConfig, first: int) -> Iterator[int]:
+    """Yield the scheduled start of each block of sequential mode, in time
+    order, from the block that holds *first*.
+
+    Without ``block-schedule``, blocks start at *first* and every
+    ``block-length - block-overlap`` timesteps after it. With one, they start
+    at every timestep ``t`` with ``t mod period`` in ``starts``, anchored on
+    absolute timestep 0, so that the time scope does not move them: the first
+    one is the latest start ``<= first``, and may lie before it."""
+    schedule = resolution.block_schedule
+    if schedule is None:
+        block_length: int = resolution.block_length  # type: ignore[assignment]
+        yield from itertools.count(first, block_length - resolution.block_overlap)
+        return
+    period = schedule.period
+    # Start of the period that holds `first`.
+    base = first - first % period
+    # From the period before: its last start is < base <= first.
+    candidates = (
+        base + k * period + start
+        for k in itertools.count(-1)
+        for start in schedule.starts
+    )
+    current = next(candidates)
+    for candidate in candidates:
+        if candidate > first:
+            yield current
+            yield candidate
+            yield from candidates
+            return
+        current = candidate
 
 
 class SimulationSession:
@@ -82,6 +122,10 @@ class SimulationSession:
             self.study.database,
         )
         mode = self.optim_config.resolution.mode
+        # Fails before any solve if a carry-over length does not fit.
+        carry_over_lengths = evaluate_carry_over_lengths(
+            self.study, self.optim_config, self.scenario_ids
+        )
         if mode == ResolutionMode.BENDERS_DECOMPOSITION:
             self._run_benders()
             # Benders produces no simulation table: no table folder either.
@@ -108,7 +152,11 @@ class SimulationSession:
                 )
             else:
                 rows = _concat_frames(
-                    r for _, blocks in self._iter_scenario_blocks(mode) for r in blocks
+                    r
+                    for _, blocks in self._iter_scenario_blocks(
+                        mode, carry_over_lengths
+                    )
+                    for r in blocks
                 )
             return SimulationTable(
                 rows, table_id=self.run_id, scenarios=self.scenario_ids
@@ -119,7 +167,9 @@ class SimulationSession:
         folder = Path(self.output_dir).resolve() / SIMULATION_TABLE_FOLDER
         writer = _TableWriter(folder, self.run_id, self.output_format)
         try:
-            for scenario, blocks in self._iter_scenario_blocks(mode):
+            for scenario, blocks in self._iter_scenario_blocks(
+                mode, carry_over_lengths
+            ):
                 if scenario is None:
                     writer.write_common(_concat_frames(blocks))
                     continue
@@ -146,7 +196,9 @@ class SimulationSession:
     # ------------------------------------------------------------------
 
     def _iter_scenario_blocks(
-        self, mode: ResolutionMode
+        self,
+        mode: ResolutionMode,
+        carry_over_lengths: CarryOverLengthTable,
     ) -> Iterator[Tuple[Optional[int], Iterator[pd.DataFrame]]]:
         """Yield ``(scenario, blocks)`` for each scenario of the run, where
         *blocks* solves and yields the rows of the scenario's blocks, and
@@ -161,7 +213,9 @@ class SimulationSession:
             yield from self._iter_frontal()
         elif mode == ResolutionMode.SEQUENTIAL_SUBPROBLEMS:
             for scenario_id in self.scenario_ids:
-                yield scenario_id, self._iter_sequential(scenario_id)
+                yield scenario_id, self._iter_sequential(
+                    scenario_id, carry_over_lengths.for_scenario(scenario_id)
+                )
         else:
             for scenario_id in self.scenario_ids:
                 yield scenario_id, self._iter_parallel(scenario_id)
@@ -187,24 +241,33 @@ class SimulationSession:
             yield scenario, iter([rows])
             del rows
 
-    def _iter_sequential(self, scenario_id: int) -> Iterator[pd.DataFrame]:
+    def _iter_sequential(
+        self, scenario_id: int, carry_over_lengths: CarryOverLengths
+    ) -> Iterator[pd.DataFrame]:
         """Solve the blocks of *scenario_id* one after the other, each starting
-        from the end of the previous one, and yield the rows of each block."""
+        from the end of the previous one, and yield the rows of each block.
+
+        *carry_over_lengths* are the lengths of ``models[].carry-over`` in this
+        scenario; the other variables carry over ``carry-over-length``."""
         cfg = self.optim_config.resolution
         block_length: int = cfg.block_length  # type: ignore[assignment]
-        block_overlap: int = cfg.block_overlap
         carry_over_length: int = cfg.effective_carry_over_length
 
-        t_start = self.optim_config.time_scope.first_time_step
+        first = self.optim_config.time_scope.first_time_step
         t_end = self.optim_config.time_scope.last_time_step
         # First timestep not covered by the blocks solved so far.
-        covered_until = t_start
+        covered_until = first
         block_id = 0
         # The last solved block and its first timestep, for the carry-over.
         previous: Optional[Tuple[OptimizationProblem, int]] = None
 
-        while t_start <= t_end:
-            end = min(t_start + block_length, t_end + 1)
+        for scheduled in scheduled_starts(cfg, first):
+            # A schedule's first block may start before the time scope: it is
+            # cut at `first-time-step`, and keeps its end.
+            t_start = max(scheduled, first)
+            if t_start > t_end:
+                break
+            end = min(scheduled + block_length, t_end + 1)
             # A block holding no timestep not already covered is skipped: it
             # would only re-solve them.
             if end > covered_until:
@@ -217,6 +280,7 @@ class SimulationSession:
                         problem,
                         local_start=t_start - previous_start,
                         length=carry_over_length,
+                        lengths=carry_over_lengths,
                     )
                     # Not held during the next solve.
                     del problem
@@ -226,6 +290,7 @@ class SimulationSession:
                     block,
                     scenario_ids=[scenario_id],
                     initial_values=carry_over or None,
+                    carry_over_lengths=carry_over_lengths,
                 )
                 yield block_dataframe
                 # Written by the caller: not held during the next solve.
@@ -233,7 +298,6 @@ class SimulationSession:
                 previous = (problem, t_start)
                 covered_until = end
                 block_id += 1
-            t_start += block_length - block_overlap
 
     def _iter_parallel(self, scenario_id: int) -> Iterator[pd.DataFrame]:
         """Solve the blocks of *scenario_id* independently of each other, and
@@ -288,6 +352,7 @@ class SimulationSession:
         block: TimeBlock,
         scenario_ids: List[int],
         initial_values: Optional[Dict[Tuple[str, str], xr.DataArray]] = None,
+        carry_over_lengths: Optional[CarryOverLengths] = None,
     ) -> Tuple[OptimizationProblem, pd.DataFrame]:
         """Build and solve one block, then convert it to rows.
 
@@ -296,7 +361,9 @@ class SimulationSession:
         scenario_ids_remap equals scenario_ids because the list of MC scenario IDs
         IS the mapping from internal 0-based position to actual MC identifier.
         """
-        problem = self._solve_block(block, scenario_ids, initial_values)
+        problem = self._solve_block(
+            block, scenario_ids, initial_values, carry_over_lengths
+        )
         rows = SimulationTableBuilder()._build_frame(
             problem, scenario_ids_remap=scenario_ids
         )
@@ -307,6 +374,7 @@ class SimulationSession:
         block: TimeBlock,
         scenario_ids: List[int],
         initial_values: Optional[Dict[Tuple[str, str], xr.DataArray]] = None,
+        carry_over_lengths: Optional[CarryOverLengths] = None,
     ) -> OptimizationProblem:
         """Build and solve one block."""
         problem = build_problem(
@@ -315,6 +383,7 @@ class SimulationSession:
             scenario_ids,
             optim_config=self.optim_config,
             initial_values=initial_values,
+            carry_over_lengths=carry_over_lengths,
         )
         solver_name = self.optim_config.solver_options.name
         # Explicit solver parameters take precedence over the logs switch.
@@ -345,12 +414,18 @@ class SimulationSession:
         problem: OptimizationProblem,
         local_start: int,
         length: int,
+        lengths: Optional[CarryOverLengths] = None,
     ) -> Dict[Tuple[str, str], xr.DataArray]:
         """Extract variable values over *length* timesteps starting at *local_start*.
 
+        A variable listed in *lengths* (``models[].carry-over``) is extracted
+        over its longest per-component length instead; the builder then fixes
+        each component over its own length. A variable extracted over no
+        timestep is left out.
+
         The returned arrays keep a ``time`` dimension re-indexed to
-        ``0 .. length-1`` so they align with the leading timesteps of the next
-        block's variables.  Only blocks followed by another one are extracted
+        ``0 .. n-1``, *n* being the extracted length, so they align with the
+        leading timesteps of the next block's variables.  Only blocks followed by another one are extracted
         from, and these all have ``block_length`` timesteps, so the window
         always fits in the solved block.
 
@@ -360,13 +435,22 @@ class SimulationSession:
         independently.
         """
         carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
-        if length <= 0 or problem.linopy_model.solution is None:
+        lengths = lengths or {}
+        if problem.linopy_model.solution is None:
             return carry_over
         for (model, var_name), linopy_var in problem._linopy_vars.items():
+            per_component = lengths.get((model, var_name))
+            window_length = (
+                length if per_component is None else int(per_component.max())
+            )
+            if window_length <= 0:
+                continue
             if "time" in linopy_var.dims:
                 sol_da = problem.get_variable_solution(model, var_name)
                 if sol_da is not None:
-                    window = sol_da.isel(time=slice(local_start, local_start + length))
+                    window = sol_da.isel(
+                        time=slice(local_start, local_start + window_length)
+                    )
                     if window.sizes["time"] == 0:
                         continue
                     carry_over[(model, var_name)] = window.assign_coords(

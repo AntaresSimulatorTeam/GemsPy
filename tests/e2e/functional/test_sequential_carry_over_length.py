@@ -40,6 +40,7 @@ re-optimize to the same value from a fixed one.
 """
 
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
@@ -47,6 +48,7 @@ import pandas as pd
 import pytest
 
 from gems_craft.optim_config.parsing import (
+    BlockScheduleConfig,
     ModelOptimConfig,
     OptimConfig,
     OutOfBoundsConstraintConfig,
@@ -60,7 +62,7 @@ from gems_craft.optim_config.parsing import (
 from gems_craft.study.data import TimeSeriesData
 from gems_craft.study.folder import load_study
 from gems_craft.study.study import Study
-from gems_runner.session.session import SimulationSession
+from gems_runner.session.session import SimulationSession, scheduled_starts
 from gems_runner.simulation.optimization import OptimizationProblem
 from gems_runner.simulation.simulation_table import SimulationTable
 
@@ -73,6 +75,14 @@ _STUDY_SRC = Path(__file__).parent / "studies" / "rolling_horizon_suboptimality"
 _DEMAND = [0, 4, 2, 0, 4, 0, 2, 4, 0, 4, 4, 0]
 _BLOCK_LENGTH = 6
 _BLOCK_OVERLAP = 3
+# The outputs of the study, as (component, output) pairs.
+_OUTPUTS = [
+    ("storage", "soc"),
+    ("storage", "charge"),
+    ("storage", "discharge"),
+    ("gen", "p"),
+    ("bus", "unsupplied"),
+]
 
 
 @lru_cache
@@ -238,13 +248,7 @@ def test_zero_overlap_blocks_fully_independent() -> None:
     ), "Block 1 must serve its t=7 peak from a free initial storage state"
 
     # Both modes enumerate the same windows with the same 0-based block ids.
-    for component, output in [
-        ("storage", "soc"),
-        ("storage", "charge"),
-        ("storage", "discharge"),
-        ("gen", "p"),
-        ("bus", "unsupplied"),
-    ]:
+    for component, output in _OUTPUTS:
         for t in range(len(_DEMAND)):
             block = t // _BLOCK_LENGTH
             v_seq = _value(seq, block, component, output, t)
@@ -325,3 +329,141 @@ def test_no_block_lies_inside_the_previous_one() -> None:
     solved = st.data["absolute_time_index"].dropna().astype(int)
     assert set(solved) == set(range(len(_DEMAND)))
     assert sorted(st.objective_values()["block"]) == [0, 1, 2]
+
+
+def _schedule(period: int, starts: List[int]) -> BlockScheduleConfig:
+    return BlockScheduleConfig(period=period, starts=starts)
+
+
+def test_one_start_per_period_is_block_overlap() -> None:
+    """`period: 3`, `starts: [0]` puts the blocks where `block-overlap: 3`
+    does, with `first-time-step` a multiple of the period: same blocks, same
+    fixed windows, same solution."""
+    scheduled, scheduled_problems = _solve(
+        _config(
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=_BLOCK_LENGTH,
+            block_schedule=_schedule(3, [0]),
+            carry_over_length=3,
+        )
+    )
+    even, even_problems = _solve(
+        _config(
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=_BLOCK_LENGTH,
+            block_overlap=_BLOCK_OVERLAP,
+            carry_over_length=3,
+        )
+    )
+    assert [p.block.timesteps for p in scheduled_problems] == [
+        p.block.timesteps for p in even_problems
+    ]
+    assert [_pinned_window_lengths(p) for p in scheduled_problems] == [
+        _pinned_window_lengths(p) for p in even_problems
+    ]
+    for problem in even_problems:
+        block = problem.block.id
+        for component, output in _OUTPUTS:
+            for t in problem.block.timesteps:
+                assert _value(scheduled, block, component, output, t) == (
+                    pytest.approx(_value(even, block, component, output, t), abs=1e-6)
+                ), f"block {block}, t={t}, {component}.{output}"
+
+
+def test_uneven_schedule() -> None:
+    """`period: 6`, `starts: [0, 2]` over t=0..11 gives the blocks [0..5],
+    [2..7] and [6..11], which overlap by 4 then 2. With `carry-over-length: 2`,
+    each block but the first fixes its first 2 timesteps to the previous
+    block's values: t=2..3 in block 1, t=6..7 in block 2."""
+    st, problems = _solve(
+        _config(
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=_BLOCK_LENGTH,
+            block_schedule=_schedule(6, [0, 2]),
+            carry_over_length=2,
+        )
+    )
+    assert [p.block.timesteps for p in problems] == [
+        list(range(0, 6)),
+        list(range(2, 8)),
+        list(range(6, 12)),
+    ]
+    assert [_pinned_window_lengths(p) for p in problems] == [set(), {2}, {2}]
+    for block, fixed in [(1, [2, 3]), (2, [6, 7])]:
+        for component, output in _OUTPUTS:
+            for t in fixed:
+                assert _value(st, block, component, output, t) == pytest.approx(
+                    _value(st, block - 1, component, output, t), abs=1e-6
+                ), f"block {block}, t={t}, {component}.{output}"
+
+
+def test_a_schedule_does_not_move_with_the_time_scope() -> None:
+    """Over t=1..11, `period: 6`, `starts: [0, 2]` still starts blocks at 2
+    and 6: the block starting at 0 is cut at t=1 and keeps its end."""
+    _, problems = _solve(
+        _config(
+            first_time_step=1,
+            mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+            block_length=_BLOCK_LENGTH,
+            block_schedule=_schedule(6, [0, 2]),
+            carry_over_length=2,
+        )
+    )
+    assert [p.block.timesteps for p in problems] == [
+        list(range(1, 6)),
+        list(range(2, 8)),
+        list(range(6, 12)),
+    ]
+    assert [_pinned_window_lengths(p) for p in problems] == [set(), {2}, {2}]
+
+
+@pytest.mark.parametrize(
+    "carry_over, match",
+    [
+        ({"carry_over_length": 3}, r"must be <= the smallest overlap .* \(2,"),
+        ({}, "'carry-over-length' is required"),
+    ],
+)
+def test_carry_over_length_is_checked_against_the_schedule(
+    carry_over: Dict[str, int], match: str
+) -> None:
+    """The smallest overlap of `period: 6`, `starts: [0, 2]` with
+    `block-length: 6` is 2 (from 2 to 6): a longer or omitted
+    `carry-over-length` fails before any block is solved."""
+    with pytest.raises(ValueError, match=match):
+        _solve(
+            _config(
+                mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+                block_length=_BLOCK_LENGTH,
+                block_schedule=_schedule(6, [0, 2]),
+                **carry_over,
+            )
+        )
+
+
+# ---------------------------------------------------------------------------
+# scheduled_starts: where the blocks start with a block schedule
+# ---------------------------------------------------------------------------
+
+# Auctions at 10h, 12h, 15h and 22h every day.
+_EXAMPLE = ResolutionConfig(
+    mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+    block_length=36,
+    block_schedule=BlockScheduleConfig(period=24, starts=[10, 12, 15, 22]),
+    carry_over_length=4,
+)
+
+
+@pytest.mark.parametrize(
+    "first, expected",
+    [
+        # The 22h block of the day before, cut by the session at 0.
+        (0, [-2, 10, 12, 15, 22, 34, 36]),
+        (11, [10, 12, 15]),
+        (24, [22, 34, 36]),
+    ],
+)
+def test_scheduled_starts(first: int, expected: List[int]) -> None:
+    """Anchored on absolute timestep 0: the first block is the latest start
+    <= `first-time-step`, so the time scope does not move the blocks."""
+    assert list(islice(scheduled_starts(_EXAMPLE, first), len(expected))) == expected
