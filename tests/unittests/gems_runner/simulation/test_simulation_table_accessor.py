@@ -395,20 +395,26 @@ _SET_INDEXED = [
     (0, "g", "p", t, s, 10.0 * t + s + (0.5 if f == "gas" else 0.0), f)
     for t in (0, 1)
     for s in (0, 1)
-    for f in ("coal", "gas")
+    for f in ("gas", "coal")
 ]
 
 
 def test_set_indexed_output_by_scenario_is_time_by_set_index() -> None:
+    """Set elements keep their declared order (gas before coal), not sorted."""
     output = _table(_SET_INDEXED).component("g").output("p")
 
     frame = output.value(scenario_index=1)
-    assert list(frame.columns) == ["coal", "gas"]
-    assert frame.loc[1].tolist() == pytest.approx([11.0, 11.5])
-    assert output.value(time_index=1, scenario_index=0).to_dict() == {
-        "coal": pytest.approx(10.0),
-        "gas": pytest.approx(10.5),
-    }
+    assert list(frame.columns) == ["gas", "coal"]
+    assert frame.loc[1].tolist() == pytest.approx([11.5, 11.0])
+    assert list(output.data.columns) == [
+        (0, "gas"),
+        (0, "coal"),
+        (1, "gas"),
+        (1, "coal"),
+    ]
+    series = output.value(time_index=1, scenario_index=0)
+    assert list(series.index) == ["gas", "coal"]
+    assert series.tolist() == pytest.approx([10.5, 10.0])
 
 
 def test_set_elements_at_a_same_time_and_scenario_are_not_several_blocks() -> None:

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 
 import numpy as np
@@ -223,6 +224,27 @@ def test_da_to_df_two_sets_ragged_drops_padding() -> None:
     # The deprecated xarray export does not support set-indexed outputs.
     with pytest.warns(DeprecationWarning), pytest.raises(NotImplementedError):
         SimulationTable(df).to_dataset()
+
+
+def test_scenario_frames_of_a_set_indexed_output() -> None:
+    """Each scenario frame names the set elements of its own rows."""
+    da = xr.DataArray(
+        np.array([[[1.0, 2.0], [3.0, 4.0]]]),
+        dims=["component", "scenario", "fuel"],
+        coords={"component": ["compA"], "scenario": [0, 1], "fuel": [0, 1]},
+    )
+    problem = _make_problem_with_da(da)
+    problem.study.system = SimpleNamespace(
+        get_component=lambda component_id: component_id,
+        set_elements=lambda component, set_id: ("gas", "coal"),
+    )
+    frames = dict(SimulationTableBuilder()._iter_scenario_frames(problem, [5, 8]))  # type: ignore[arg-type]
+
+    for scenario, values in ((5, [1.0, 2.0]), (8, [3.0, 4.0])):
+        rows = frames[scenario]
+        assert list(rows[SCENARIO_COL]) == [scenario, scenario]
+        assert list(rows[SimulationColumns.SET_INDEX.value]) == ["gas", "coal"]
+        assert list(rows[SimulationColumns.VALUE.value]) == values
 
 
 # ---------------------------------------------------------------------------

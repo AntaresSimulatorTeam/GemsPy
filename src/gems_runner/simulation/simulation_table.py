@@ -164,7 +164,7 @@ class OutputResults:
             )
         if time_index is not None and scenario_index is not None:
             if self._is_set_indexed(rows):  # Series over set_index
-                return rows.set_index(_SET_INDEX)[_VALUE].sort_index()
+                return rows.set_index(_SET_INDEX)[_VALUE]
             return float(rows[_VALUE].iloc[0])
         frame = self._frame(rows)
         if time_index is not None:
@@ -213,9 +213,16 @@ class OutputResults:
 
     @classmethod
     def _frame(cls, rows: pd.DataFrame) -> pd.DataFrame:
-        columns = [_SCENARIO, _SET_INDEX] if cls._is_set_indexed(rows) else _SCENARIO
-        frame = rows.pivot(index=_TIME, columns=columns, values=_VALUE)
-        return frame.sort_index(axis=0).sort_index(axis=1)
+        if not cls._is_set_indexed(rows):
+            frame = rows.pivot(index=_TIME, columns=_SCENARIO, values=_VALUE)
+            return frame.sort_index(axis=0).sort_index(axis=1)
+        # Set elements keep their declared order, the order of the rows
+        order = {name: i for i, name in enumerate(pd.unique(rows[_SET_INDEX]))}
+        frame = rows.pivot(index=_TIME, columns=[_SCENARIO, _SET_INDEX], values=_VALUE)
+        return frame.sort_index(axis=0).sort_index(
+            axis=1,
+            key=lambda level: level.map(order) if level.name == _SET_INDEX else level,
+        )
 
     def __repr__(self) -> str:
         return repr(self._rows)
@@ -698,8 +705,10 @@ class SimulationTableBuilder:
     def _set_elements_lookup(
         problem: OptimizationProblem,
     ) -> Callable[[Optional[str], str], Sequence[Union[str, int]]]:
-        """(component id or None, set id) -> elements of that set for the component."""
+        """(component id or None, set id) -> elements of that set for the component,
+        cached: ``_da_to_df`` asks again for every output and scenario."""
 
+        @functools.lru_cache(maxsize=None)
         def lookup(
             component_id: Optional[str], set_id: str
         ) -> Sequence[Union[str, int]]:
@@ -954,7 +963,7 @@ class SimulationTableBuilder:
 
         idx = np.indices(da.shape).reshape(da.ndim, -1)
         values = da.values.ravel().astype(float)
-        set_index: Optional[List[str]] = None
+        set_index: Optional[np.ndarray] = None
         if set_dims:
             if set_elements is None:
                 raise ValueError("set_elements is required for set-indexed outputs")
@@ -969,7 +978,10 @@ class SimulationTableBuilder:
                 labels.append(names[idx[0], idx[3 + k]])
                 keep &= labels[-1] != None  # noqa: E711 (elementwise)
             idx, values = idx[:, keep], values[keep]
-            set_index = ["|".join(row) for row in zip(*(lab[keep] for lab in labels))]
+            # elementwise str concatenation of the object arrays
+            set_index = functools.reduce(
+                lambda left, right: left + "|" + right, (lab[keep] for lab in labels)
+            )
         ci, ti, pos_s = idx[0], idx[1], idx[2]
         raw_si = np.asarray(
             scenario_ids_remap if scenario_ids_remap is not None else range(n_s)
