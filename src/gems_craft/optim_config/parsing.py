@@ -12,7 +12,9 @@
 
 import re
 import warnings
+from collections import Counter
 from enum import Enum
+from numbers import Integral
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
@@ -133,11 +135,47 @@ class HeuristicConfig(ModifiedBaseModel):
         return self
 
 
+class CarryOverVariableConfig(ModifiedBaseModel):
+    """How many leading timesteps of a time-dependent variable are fixed to the
+    previous block's values, in sequential mode.
+
+    ``length`` is a non-negative integer, or an expression of the model's
+    time-independent parameters, evaluated for each component and scenario
+    (see ``gems_craft.optim_config.carry_over``)."""
+
+    id: str
+    length: Union[int, str]
+
+    @field_validator("length", mode="before")
+    @classmethod
+    def _integer_or_expression(cls, value: object) -> object:
+        # Pydantic would read `true` as 1 and `8.0` as 8: neither is a length.
+        if isinstance(value, bool) or not isinstance(value, (Integral, str)):
+            raise ValueError(
+                f"'length' must be an integer or an expression, got {value!r}"
+            )
+        if isinstance(value, Integral) and value < 0:
+            raise ValueError(f"'length' must be >= 0, got {value}")
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("'length' must not be empty")
+        return value
+
+
+class CarryOverConfig(ModifiedBaseModel):
+    """Per-variable carry-over lengths of a model. Unlisted variables keep
+    ``resolution.carry-over-length``. ``OptimConfig`` checks that a variable
+    is listed once per model, across all the ``models[]`` entries of the
+    model."""
+
+    variables: List[CarryOverVariableConfig] = Field(default_factory=list)
+
+
 class ModelOptimConfig(ModifiedBaseModel):
     id: str
     model_decomposition: Optional[ModelDecompositionConfig] = None
     out_of_bounds_processing: Optional[OutOfBoundsProcessingConfig] = None
     heuristics: List[HeuristicConfig] = Field(default_factory=list)
+    carry_over: Optional[CarryOverConfig] = None
 
 
 class ResolutionMode(str, Enum):
@@ -207,12 +245,25 @@ class ResolutionConfig(ModifiedBaseModel):
                 raise ValueError(
                     f"'carry-over-length' must be >= 0, got {self.carry_over_length}"
                 )
-            if self.carry_over_length > self.block_overlap:
+            if self.carry_over_length > self.smallest_overlap:
                 raise ValueError(
                     f"'carry-over-length' ({self.carry_over_length}) must be <= "
-                    f"'block-overlap' ({self.block_overlap})"
+                    f"{self.smallest_overlap_label}"
                 )
         return self
+
+    @property
+    def smallest_overlap(self) -> int:
+        """The fewest timesteps two consecutive blocks share: the bound of every
+        carry-over length. Equal to ``block-overlap`` while blocks are evenly
+        spaced."""
+        return self.block_overlap
+
+    @property
+    def smallest_overlap_label(self) -> str:
+        """How errors name the smallest overlap: the setting it comes from and
+        its value, e.g. ``'block-overlap' (12)``."""
+        return f"'block-overlap' ({self.smallest_overlap})"
 
     @property
     def effective_carry_over_length(self) -> int:
@@ -380,6 +431,49 @@ class OptimConfig(ModifiedBaseModel):
     scenario_scope: ScenarioScopeConfig = Field(default_factory=ScenarioScopeConfig)
     resolution: ResolutionConfig = Field(default_factory=ResolutionConfig)
     models: List[ModelOptimConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_carry_over(self) -> "OptimConfig":
+        """'carry-over' only applies to sequential mode, like
+        'carry-over-length'; its integer lengths must fit in the smallest
+        overlap. Expression lengths are checked once evaluated, before the
+        first block is solved."""
+        with_carry_over = [
+            (model, model.carry_over)
+            for model in self.models
+            if model.carry_over is not None
+        ]
+        if not with_carry_over:
+            return self
+        if self.resolution.mode != ResolutionMode.SEQUENTIAL_SUBPROBLEMS:
+            ids = ", ".join(f"'{model.id}'" for model, _ in with_carry_over)
+            raise ValueError(
+                f"'carry-over' (models {ids}) only applies to mode "
+                f"'{ResolutionMode.SEQUENTIAL_SUBPROBLEMS.value}', but mode is "
+                f"'{self.resolution.mode.value}'; remove it or switch mode"
+            )
+        # Once per model, across all the `models[]` entries of the model.
+        listings = Counter(
+            (model.id, variable.id)
+            for model, carry_over in with_carry_over
+            for variable in carry_over.variables
+        )
+        errors = [
+            f"model '{model_id}': 'carry-over' lists '{variable_id}' more than once"
+            for (model_id, variable_id), count in listings.items()
+            if count > 1
+        ]
+        bound = self.resolution.smallest_overlap
+        errors.extend(
+            f"model '{model.id}', variable '{variable.id}': 'length' "
+            f"({variable.length}) must be <= {self.resolution.smallest_overlap_label}"
+            for model, carry_over in with_carry_over
+            for variable in carry_over.variables
+            if isinstance(variable.length, int) and variable.length > bound
+        )
+        if errors:
+            raise ValueError("; ".join(errors))
+        return self
 
 
 def load_optim_config(config_path: Path) -> Optional[OptimConfig]:

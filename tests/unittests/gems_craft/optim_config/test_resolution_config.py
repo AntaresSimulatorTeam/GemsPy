@@ -117,6 +117,31 @@ def test_block_overlap_greater_than_block_length_rejected() -> None:
 
 
 # ---------------------------------------------------------------------------
+# smallest_overlap
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("block_overlap", [0, 1, 4, 9])
+def test_smallest_overlap_is_block_overlap(block_overlap: int) -> None:
+    cfg = ResolutionConfig(
+        mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+        block_length=10,
+        block_overlap=block_overlap,
+    )
+    assert cfg.smallest_overlap == block_overlap
+
+
+def test_smallest_overlap_outside_sequential_is_zero() -> None:
+    assert ResolutionConfig().smallest_overlap == 0
+    assert (
+        ResolutionConfig(
+            mode=ResolutionMode.PARALLEL_SUBPROBLEMS, block_length=10
+        ).smallest_overlap
+        == 0
+    )
+
+
+# ---------------------------------------------------------------------------
 # carry-over-length validation
 # ---------------------------------------------------------------------------
 
