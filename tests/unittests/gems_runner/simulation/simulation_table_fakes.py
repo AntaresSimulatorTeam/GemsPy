@@ -8,7 +8,7 @@ test_simulation_table_export.py.
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 import pandas as pd
 import xarray as xr
@@ -41,6 +41,7 @@ class FakeModel:
 class FakeStudy:
     model_components: dict = field(default_factory=dict)
     models: dict = field(default_factory=dict)
+    system: Any = None  # read only for set-indexed outputs
 
 
 @dataclass
