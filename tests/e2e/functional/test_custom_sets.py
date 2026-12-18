@@ -22,11 +22,15 @@ from gems_runner.simulation import TimeBlock, build_problem
 
 STUDY_DIR = Path(__file__).parent / "studies" / "custom_sets"
 
+# `fuel-counter` sums a constant over `fuel` on purpose.
+pytestmark = pytest.mark.filterwarnings("ignore:sum_over\\(fuel")
+
 # Expected solution of the joint LP (checked with scipy), `nan` where a set dimension
 # is padded beyond the component's own size (`seg`: 3, `slot`: 2).
 EXPECTED = {
     ("global-plant", "gen", "G"): [2, 0],
     ("global-plant", "gen", "G2"): [0, 9],
+    ("fuel-counter", "n", "F"): 2,
     ("grid", "x", "P"): [[0, 1], [1, 0], [np.nan, np.nan]],
     ("grid", "x", "Q"): [[1, np.nan], [0, np.nan], [0, np.nan]],
 }

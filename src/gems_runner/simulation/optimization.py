@@ -56,7 +56,7 @@ from gems_craft.expression.expression import is_unbounded
 from gems_craft.expression.visitor import visit
 from gems_craft.model.common import ValueType
 from gems_craft.model.constraint import Constraint
-from gems_craft.model.model import Model
+from gems_craft.model.model import Model, sets_used_by_model
 from gems_craft.model.parameter import Parameter
 from gems_craft.model.port import PortField, PortFieldId
 from gems_craft.model.variable import Variable
@@ -70,7 +70,11 @@ from gems_runner.simulation.linearize import (
     _linopy_add,
 )
 from gems_runner.simulation.time_block import TimeBlock
-from gems_runner.simulation.vectorized_builder import ShiftValidityVisitor, _and_mask
+from gems_runner.simulation.vectorized_builder import (
+    ShiftValidityVisitor,
+    _and_mask,
+    _set_validity,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -639,37 +643,6 @@ def _validate_initial_values(
     return values
 
 
-def _model_set_ids(model: Model) -> List[str]:
-    """Sorted ids of the custom sets indexing a parameter or variable of *model*."""
-    ids: Set[str] = set()
-    for param in model.parameters.values():
-        ids |= param.structure.sets
-    for var in model.variables.values():
-        ids |= var.structure.sets
-    return sorted(ids)
-
-
-def _set_validity(
-    sizes: Dict[str, xr.DataArray], dim_sizes: Dict[str, int]
-) -> Optional[xr.DataArray]:
-    """Boolean mask of the non-padded positions along the sets of *dim_sizes*.
-
-    ``sizes[set_id]`` holds each component's own element count, ``dim_sizes``
-    the padded dimension length of each set to check.  Returns ``None`` when
-    nothing is padded.
-    """
-    mask: Optional[xr.DataArray] = None
-    for set_id, n in dim_sizes.items():
-        if int(sizes[set_id].min()) == n:
-            continue
-        positions = xr.DataArray(
-            np.arange(n), dims=[set_id], coords={set_id: list(range(n))}
-        )
-        valid = positions < sizes[set_id]
-        mask = valid if mask is None else mask & valid
-    return mask
-
-
 class _OptimizationProblemBuilder:
     """
     Builds the linopy problem in 5 phases:
@@ -811,7 +784,7 @@ class _OptimizationProblemBuilder:
     def _build_param_arrays_for_model(
         self, model: Model, components: List[Component]
     ) -> None:
-        set_ids = _model_set_ids(model)
+        set_ids = sorted(sets_used_by_model(model))
         if set_ids:
             self.set_sizes[model.id] = {
                 set_id: xr.DataArray(
@@ -1002,13 +975,14 @@ class _OptimizationProblemBuilder:
 
         var_shape = tuple(len(coords[d]) for d in dims)  # type: ignore[arg-type]
 
+        set_sizes = self._set_sizes_for_components(model.id, comp_ids)
         bound_builder = VectorizedLinearExprBuilder(
             model_id=model.id,
             linopy_vars={},
             param_arrays=self._param_arrays_for_components(model.id, comp_ids),
             port_arrays={},
             block_length=self.block_length,
-            set_sizes=self._set_sizes_for_components(model.id, comp_ids),
+            set_sizes=set_sizes,
         )
 
         is_binary = var.data_type == ValueType.BINARY
@@ -1029,9 +1003,7 @@ class _OptimizationProblemBuilder:
 
         # Positions padded beyond a component's own set size are masked out.
         mask: Optional[xr.DataArray] = None
-        validity = _set_validity(
-            self._set_sizes_for_components(model.id, comp_ids), dim_sizes
-        )
+        validity = _set_validity(set_sizes, dim_sizes)
         if validity is not None:
             mask = validity.expand_dims(
                 {d: coords[d] for d in dims if d not in validity.dims}  # type: ignore[misc]
@@ -1234,10 +1206,9 @@ class _OptimizationProblemBuilder:
         self, model: Model, expr: VectorizedExpr
     ) -> Optional[xr.DataArray]:
         """Mask of the non-padded set positions of *expr* (``None`` if nothing is padded)."""
-        used = [s for s in self.set_sizes.get(model.id, {}) if s in expr.dims]  # type: ignore[union-attr]
-        return _set_validity(
-            self.set_sizes.get(model.id, {}), self._set_dim_sizes(model.id, used)
-        )
+        sizes = self.set_sizes.get(model.id, {})
+        used = [s for s in sizes if s in expr.dims]  # type: ignore[union-attr]
+        return _set_validity(sizes, self._set_dim_sizes(model.id, used))
 
     def _set_dim_sizes(self, model_id: str, set_ids: Iterable[str]) -> Dict[str, int]:
         """Padded dimension length of each of *set_ids* (largest instantiation)."""

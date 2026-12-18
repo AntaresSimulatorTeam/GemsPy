@@ -965,10 +965,10 @@ def set_builder(lp_model: linopy.Model) -> VectorizedLinearExprBuilder:
 @pytest.mark.parametrize(
     "index, expected",
     [
-        # X[fuel+k] wraps at each component's own size (padding is masked anyway).
+        # X[fuel+k] wraps at each component's own size; padding stays in place.
         pytest.param(
             {"relative_shift": param("k")},
-            [[11.0, 10.0, 11.0], [22.0, 20.0, 21.0]],
+            [[11.0, 10.0, 0.0], [22.0, 20.0, 21.0]],
             id="shift-per-component",
         ),
         pytest.param({"position": literal(1)}, [11.0, 21.0], id="position-constant"),
@@ -1011,3 +1011,37 @@ def test_sum_over_of_a_constant_counts_each_component_elements(
 ) -> None:
     constant = visit(SumOverNode(literal(1), "fuel"), set_builder)
     assert constant.values.tolist() == [2, 3]
+
+
+@pytest.mark.parametrize(
+    "operand, expected",
+    [
+        pytest.param(
+            SetIndexNode(param("price"), "fuel", relative_shift=param("k")),
+            [21.0, 63.0],
+            id="shifted",
+        ),
+        pytest.param(
+            literal(1) - param("price"), [-19.0, -60.0], id="non-zero-padding"
+        ),
+    ],
+)
+def test_sum_over_ignores_padded_positions(
+    set_builder: VectorizedLinearExprBuilder, operand: ExpressionNode, expected: list
+) -> None:
+    assert visit(SumOverNode(operand, "fuel"), set_builder).values.tolist() == expected
+
+
+def test_sum_over_of_a_shifted_variable_reads_each_element_once(
+    set_builder: VectorizedLinearExprBuilder,
+) -> None:
+    result = visit(
+        SumOverNode(SetIndexNode(var("g"), "fuel", relative_shift=literal(1)), "fuel"),
+        set_builder,
+    )
+    labels = set_builder.linopy_vars[("m", "g")].labels
+    for comp, n in (("c0", 2), ("c1", 3)):
+        read = result.vars.sel(component=comp).values
+        assert sorted(read[read >= 0].tolist()) == sorted(
+            labels.sel(component=comp).values[:n].tolist()
+        )

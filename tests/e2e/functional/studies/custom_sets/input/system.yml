@@ -28,6 +28,9 @@ system:
           indexed-by: []
           value: 2.0
 
+    - id: F
+      model: custom_sets.fuel-counter
+
     - id: P
       model: custom_sets.grid
       sets:

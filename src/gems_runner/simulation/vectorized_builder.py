@@ -325,7 +325,7 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
 
         if node.position is not None:
             position = self._int_value(node.position, "Set position")
-            out = (xr.DataArray(position) < 0) | (xr.DataArray(position) >= sizes)
+            out = (position < 0) | (position >= sizes)
             if bool(out.any()):
                 where = ""
                 if "component" in out.dims:
@@ -340,10 +340,11 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
 
         if node.relative_shift is not None:
             shift = self._int_value(node.relative_shift, "Set shift")
-            # Cyclic within each component's own size: padded positions read
-            # valid ones, and are masked anyway.
+            # Cyclic within each component's own size; padded positions read
+            # themselves, so padding stays masked (variables) or zero (data).
             n = operand.sizes[set_id]  # type: ignore[union-attr]
-            positions = (xr.DataArray(np.arange(n), dims=set_id) + shift) % sizes
+            own = xr.DataArray(np.arange(n), dims=set_id)
+            positions = ((own + shift) % sizes).where(own < sizes, own)
             # Align the result on the positions, not on the elements read.
             result = operand.isel({set_id: positions})  # type: ignore[union-attr]
             return result.assign_coords({set_id: list(range(n))})  # type: ignore[no-any-return]
@@ -354,6 +355,18 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         operand = visit(node.operand, self)
         set_id = node.set_id
         if self._has_dim(operand, set_id):
+            # Padded positions may hold non-zero values (e.g. ``1 - p``).
+            valid = (
+                _set_validity(self.set_sizes, {set_id: operand.sizes[set_id]})  # type: ignore[union-attr]
+                if set_id in self.set_sizes
+                else None
+            )
+            if valid is not None:
+                operand = (
+                    operand.where(valid, 0)
+                    if isinstance(operand, xr.DataArray)
+                    else operand.where(valid)  # type: ignore[union-attr]
+                )
             return operand.sum(set_id)  # type: ignore[union-attr,return-value]
         # Constant over the set: every element contributes the same value.
         sizes = self.set_sizes.get(set_id)
@@ -361,9 +374,7 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             raise KeyError(
                 f"Size of set {set_id!r} is unknown for model {self.model_id!r}."
             )
-        return operand * (  # type: ignore[operator,return-value]
-            int(sizes.max()) if int(sizes.min()) == int(sizes.max()) else sizes
-        )
+        return operand * sizes  # type: ignore[operator,return-value]
 
     # ------------------------------------------------------------------ #
     # Scenario operators                                                    #
@@ -582,6 +593,27 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
     def _has_dim(operand: Any, dim: str) -> bool:
         """Return True if *operand* has a dimension named *dim*."""
         return dim in operand.dims
+
+
+def _set_validity(
+    sizes: Dict[str, xr.DataArray], dim_sizes: Dict[str, int]
+) -> Optional[xr.DataArray]:
+    """Boolean mask of the non-padded positions along the sets of *dim_sizes*.
+
+    ``sizes[set_id]`` holds each component's own element count, ``dim_sizes``
+    the padded dimension length of each set to check.  Returns ``None`` when
+    nothing is padded.
+    """
+    mask: Optional[xr.DataArray] = None
+    for set_id, n in dim_sizes.items():
+        if int(sizes[set_id].min()) == n:
+            continue
+        positions = xr.DataArray(
+            np.arange(n), dims=[set_id], coords={set_id: list(range(n))}
+        )
+        valid = positions < sizes[set_id]
+        mask = valid if mask is None else mask & valid
+    return mask
 
 
 # Gap to the nearest integer accepted for a time or set index, shift or sum bound.
