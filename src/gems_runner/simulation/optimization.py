@@ -937,6 +937,7 @@ class _OptimizationProblemBuilder:
             param_arrays=self._param_arrays_for_components(model.id, comp_ids),
             port_arrays={},
             block_length=self.block_length,
+            block_id=self.block.id,
         )
 
         is_binary = var.data_type == ValueType.BINARY
@@ -1034,6 +1035,7 @@ class _OptimizationProblemBuilder:
                                 model_id=model.id,
                                 param_arrays=self.param_arrays,
                                 block_length=self.block_length,
+                                block_id=self.block.id,
                             ),
                         )
 
@@ -1144,6 +1146,7 @@ class _OptimizationProblemBuilder:
             param_arrays=self.param_arrays,
             port_arrays=port_arrays,
             block_length=self.block_length,
+            block_id=self.block.id,
         )
 
 

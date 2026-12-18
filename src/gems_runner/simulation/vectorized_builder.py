@@ -44,6 +44,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DivisionNode,
@@ -140,12 +141,15 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         Keyed by ``PortFieldId(port_name, field_name)``.
     block_length:
         Number of time steps in the current time block.
+    block_id:
+        Id of the current time block: the value of ``block_index()``.
     """
 
     model_id: str
     param_arrays: Dict[Tuple[str, str], xr.DataArray]
     port_arrays: Dict[PortFieldId, T_expr]
     block_length: int
+    block_id: int = 0
 
     # ------------------------------------------------------------------ #
     # Abstract                                                              #
@@ -383,6 +387,9 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
             result = xr.where(result <= op, result, op)  # type: ignore[no-untyped-call,assignment,operator]
         return result  # type: ignore[return-value]
 
+    def block_index(self, node: BlockIndexNode) -> xr.DataArray:
+        return xr.DataArray(self.block_id)
+
     def dual(self, node: DualNode) -> VectorizedExpr:
         raise NotImplementedError(
             f"dual() is only available in the extra-output builder, "
@@ -551,6 +558,7 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
     model_id: str
     param_arrays: Dict[Tuple[str, str], xr.DataArray]
     block_length: int
+    block_id: int = 0
     # Time steps at which the expression is read, not wrapped into the block;
     # None for t itself.
     positions: Optional[xr.DataArray] = None
@@ -563,6 +571,7 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
             param_arrays=self.param_arrays,
             port_arrays={},
             block_length=self.block_length,
+            block_id=self.block_id,
         )
 
     def _positions(self) -> xr.DataArray:
@@ -700,6 +709,9 @@ class ShiftValidityVisitor(ExpressionVisitor[Optional[xr.DataArray]]):
 
     def port_field(self, node: PortFieldNode) -> Optional[xr.DataArray]:
         return self._in_block()
+
+    def block_index(self, node: BlockIndexNode) -> Optional[xr.DataArray]:
+        return None
 
     def dual(self, node: DualNode) -> Optional[xr.DataArray]:
         return None

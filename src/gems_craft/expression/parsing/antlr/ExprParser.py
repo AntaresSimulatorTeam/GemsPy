@@ -16,7 +16,7 @@ def serializedATN():
         4,
         1,
         19,
-        174,
+        175,
         2,
         0,
         7,
@@ -365,7 +365,10 @@ def serializedATN():
         164,
         9,
         10,
-        1,
+        3,
+        10,
+        166,
+        8,
         10,
         1,
         10,
@@ -379,7 +382,7 @@ def serializedATN():
         10,
         3,
         10,
-        172,
+        173,
         8,
         10,
         1,
@@ -411,7 +414,7 @@ def serializedATN():
         3,
         8,
         8,
-        189,
+        191,
         0,
         22,
         1,
@@ -473,7 +476,7 @@ def serializedATN():
         0,
         0,
         20,
-        171,
+        172,
         1,
         0,
         0,
@@ -1403,13 +1406,13 @@ def serializedATN():
         0,
         0,
         153,
-        172,
+        173,
         5,
         15,
         0,
         0,
         154,
-        172,
+        173,
         5,
         17,
         0,
@@ -1421,7 +1424,7 @@ def serializedATN():
         0,
         0,
         156,
-        157,
+        165,
         5,
         4,
         0,
@@ -1469,7 +1472,7 @@ def serializedATN():
         0,
         0,
         163,
-        165,
+        166,
         1,
         0,
         0,
@@ -1481,72 +1484,84 @@ def serializedATN():
         0,
         0,
         165,
-        166,
-        5,
-        5,
+        157,
+        1,
         0,
         0,
+        0,
+        165,
         166,
-        172,
+        1,
+        0,
+        0,
+        0,
+        166,
+        167,
         1,
         0,
         0,
         0,
         167,
+        173,
+        5,
+        5,
+        0,
+        0,
         168,
+        169,
         5,
         4,
         0,
         0,
-        168,
         169,
+        170,
         3,
         14,
         7,
         0,
-        169,
         170,
+        171,
         5,
         5,
         0,
         0,
-        170,
-        172,
+        171,
+        173,
         1,
         0,
         0,
         0,
-        171,
+        172,
         153,
         1,
         0,
         0,
         0,
-        171,
+        172,
         154,
         1,
         0,
         0,
         0,
-        171,
+        172,
         155,
         1,
         0,
         0,
         0,
-        171,
-        167,
+        172,
+        168,
         1,
         0,
         0,
         0,
-        172,
+        173,
         21,
         1,
         0,
         0,
         0,
-        14,
+        15,
         59,
         86,
         100,
@@ -1560,7 +1575,8 @@ def serializedATN():
         145,
         151,
         162,
-        171,
+        165,
+        172,
     ]
 
 
@@ -2904,9 +2920,9 @@ class ExprParser(Parser):
         self.enterRule(localctx, 20, self.RULE_amount_factor)
         self._la = 0  # Token type
         try:
-            self.state = 171
+            self.state = 172
             self._errHandler.sync(self)
-            la_ = self._interp.adaptivePredict(self._input, 13, self._ctx)
+            la_ = self._interp.adaptivePredict(self._input, 14, self._ctx)
             if la_ == 1:
                 localctx = ExprParser.AmountNumberContext(self, localctx)
                 self.enterOuterAlt(localctx, 1)
@@ -2928,32 +2944,36 @@ class ExprParser(Parser):
                 self.match(ExprParser.IDENTIFIER)
                 self.state = 156
                 self.match(ExprParser.T__3)
-                self.state = 157
-                self.index_amount()
-                self.state = 162
+                self.state = 165
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
-                while _la == 12:
-                    self.state = 158
-                    self.match(ExprParser.T__11)
-                    self.state = 159
+                if ((_la) & ~0x3F) == 0 and ((1 << _la) & 163864) != 0:
+                    self.state = 157
                     self.index_amount()
-                    self.state = 164
+                    self.state = 162
                     self._errHandler.sync(self)
                     _la = self._input.LA(1)
+                    while _la == 12:
+                        self.state = 158
+                        self.match(ExprParser.T__11)
+                        self.state = 159
+                        self.index_amount()
+                        self.state = 164
+                        self._errHandler.sync(self)
+                        _la = self._input.LA(1)
 
-                self.state = 165
+                self.state = 167
                 self.match(ExprParser.T__4)
                 pass
 
             elif la_ == 4:
                 localctx = ExprParser.AmountParenthesisContext(self, localctx)
                 self.enterOuterAlt(localctx, 4)
-                self.state = 167
-                self.match(ExprParser.T__3)
                 self.state = 168
-                self.index_amount()
+                self.match(ExprParser.T__3)
                 self.state = 169
+                self.index_amount()
+                self.state = 170
                 self.match(ExprParser.T__4)
                 pass
 

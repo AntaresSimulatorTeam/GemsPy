@@ -14,6 +14,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DivisionNode,
@@ -121,6 +122,9 @@ class UsesSumConnectionsOnVisitor(ExpressionVisitor[bool]):
 
     def minimum(self, node: MinNode) -> bool:
         return any(visit(o, self) for o in node.operands)
+
+    def block_index(self, node: BlockIndexNode) -> bool:
+        return False
 
     def dual(self, node: DualNode) -> bool:
         return False

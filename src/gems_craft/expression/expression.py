@@ -395,6 +395,13 @@ class ScenarioOperatorNode(UnaryOperatorNode):
 
 
 @dataclass(frozen=True, eq=False)
+class BlockIndexNode(ExpressionNode):
+    """``block_index()``: the id of the time block being solved, a constant
+    integer within one solve (0-based, in time order, restarting for each
+    scenario)."""
+
+
+@dataclass(frozen=True, eq=False)
 class DualNode(ExpressionNode):
     constraint_id: str
 

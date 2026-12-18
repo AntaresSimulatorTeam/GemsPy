@@ -22,6 +22,7 @@ from gems_craft.expression.expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DivisionNode,
@@ -137,6 +138,9 @@ class ExpressionVisitor(ABC, Generic[T]):
     def minimum(self, node: MinNode) -> T: ...
 
     @abstractmethod
+    def block_index(self, node: BlockIndexNode) -> T: ...
+
+    @abstractmethod
     def dual(self, node: DualNode) -> T: ...
 
     @abstractmethod
@@ -199,6 +203,8 @@ def visit(root: ExpressionNode, visitor: ExpressionVisitor[T]) -> T:
         return visitor.maximum(root)
     elif isinstance(root, MinNode):
         return visitor.minimum(root)
+    elif isinstance(root, BlockIndexNode):
+        return visitor.block_index(root)
     elif isinstance(root, DualNode):
         return visitor.dual(root)
     elif isinstance(root, ReducedCostNode):

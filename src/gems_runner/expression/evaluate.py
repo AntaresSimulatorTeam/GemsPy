@@ -18,6 +18,7 @@ from typing import Dict
 from gems_craft.expression.expression import (
     AbsNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DualNode,
@@ -139,6 +140,9 @@ class EvaluationVisitor(ExpressionVisitorOperations[float]):
 
     def minimum(self, node: MinNode) -> float:
         return min(visit(op, self) for op in node.operands)
+
+    def block_index(self, node: BlockIndexNode) -> float:
+        raise NotImplementedError("block_index() is not statically evaluable.")
 
     def dual(self, node: DualNode) -> float:
         raise NotImplementedError("dual() is not statically evaluable.")
