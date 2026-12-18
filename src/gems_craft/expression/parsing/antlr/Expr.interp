@@ -52,14 +52,14 @@ fullexpr
 expr
 argList
 indexList
-indexTerm
+indexEntry
 sum_bound
 atom
 shift
-time_expr
-time_term
-time_power
-time_factor
+index_amount
+amount_term
+amount_power
+amount_factor
 
 
 atn:

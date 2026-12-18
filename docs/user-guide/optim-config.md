@@ -156,6 +156,11 @@ If a [scenario builder](scenario-builder.md) file is present,
 for every scenario group. Out-of-bounds indices raise a `ValueError` listing
 the affected groups.
 
+It also checks that every selected scenario has a time series in the data of
+each scenario-dependent parameter, with or without a scenario builder. A
+missing time series raises a `ValueError` naming the component, the parameter,
+the scenarios and the data-series file.
+
 ---
 
 ## `solver-options`
@@ -207,6 +212,11 @@ The horizon is split into windows of `block-length` timesteps, each starting
 solved **one after the other**; the state of inter-block dynamics (e.g. storage
 level) is carried over from one block to the next by pinning the leading
 timesteps of each block to the values the previous block already computed.
+The last block is cut at `last-time-step`, and it is the first block that
+reaches it: a block holding no timestep the previous blocks have not already
+solved is skipped.  So every timestep of the time scope is solved, a time scope
+of a single timestep is one block, and with `block-overlap: 0` the last
+timestep can be a block of its own.
 
 ~~~ yaml
 resolution:
@@ -344,7 +354,10 @@ at a time step outside the block, whether through a time shift, a time index or
 a time sum, in its expression or in its `lower-bound` and `upper-bound`. Shift
 amounts, time indices and sum bounds are time-independent: they may vary per
 component and scenario only.
-Nothing wraps around the block in `drop` mode.
+In `drop` mode, nothing wraps around the block for that constraint. `drop` only
+applies to the constraints it lists: objective contributions, extra outputs and
+variable bounds always wrap around the block (time steps are taken modulo
+`block-length`).
 
 Examples, in a block of 168 time steps (`t` from 0 to 167):
 

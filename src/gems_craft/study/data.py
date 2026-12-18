@@ -59,6 +59,11 @@ class AbstractDataStructure(ABC):
         """Check if the data structure meets certain requirements."""
         pass
 
+    def column_count(self) -> Optional[int]:
+        """Number of data-series columns (time series), None if the data does
+        not depend on the scenario."""
+        return None
+
 
 @dataclass(frozen=True)
 class ConstantData(AbstractDataStructure):
@@ -130,6 +135,9 @@ class ScenarioSeriesData(AbstractDataStructure):
             )
         return result
 
+    def column_count(self) -> int:
+        return len(self.scenario_series)
+
     def check_requirement(
         self, time: bool, scenario: bool, sets: FrozenSet[str]
     ) -> bool:
@@ -154,6 +162,9 @@ class TimeScenarioSeriesData(AbstractDataStructure):
         if scenario is None:
             raise KeyError("Time scenario data requires a scenario index.")
         return self.time_scenario_series.values[np.ix_(np.asarray(timestep), scenario)]
+
+    def column_count(self) -> int:
+        return self.time_scenario_series.shape[1]
 
     def check_requirement(
         self, time: bool, scenario: bool, sets: FrozenSet[str]
@@ -202,6 +213,11 @@ class SetIndexedSeriesData(AbstractDataStructure):
                 arr.shape[:pos] + (len(scenario),) + arr.shape[pos:],
             )
         return arr
+
+    def column_count(self) -> Optional[int]:
+        if "scenario" not in self.dims:
+            return None
+        return self.values.shape[self.dims.index("scenario")]
 
     def check_requirement(
         self, time: bool, scenario: bool, sets: FrozenSet[str]
@@ -299,8 +315,8 @@ def _positional_codes(column: pd.Series, name: str) -> np.ndarray:
         codes = column.astype(int).to_numpy()
     except ValueError:
         raise ValueError(f"Column '{name}' must contain integers.")
-    distinct = sorted(set(codes.tolist()))
-    if distinct != list(range(len(distinct))):
+    distinct = np.unique(codes)
+    if len(distinct) and (distinct[0] != 0 or distinct[-1] != len(distinct) - 1):
         raise ValueError(f"Column '{name}' values must be exactly 0..n-1.")
     return codes
 
@@ -339,7 +355,7 @@ def dataframe_to_set_indexed_series(
             labels = tuple(str(e) for e in set_elements[col])
             if ts_dataframe[col].isna().any():
                 raise ValueError(f"Column '{col}' must not contain empty cells.")
-            got = set(ts_dataframe[col])
+            got = set(ts_dataframe[col].unique())
             if got != set(labels):
                 raise ValueError(
                     f"Column '{col}' values {sorted(got)} do not match the "
@@ -355,7 +371,8 @@ def dataframe_to_set_indexed_series(
             shape.append(int(col_codes.max()) + 1 if len(col_codes) else 0)
 
     n_rows = len(ts_dataframe)
-    if n_rows != int(np.prod(shape)) or len(set(zip(*codes))) != n_rows:
+    flat = np.ravel_multi_index(codes, shape) if codes else np.zeros(n_rows, int)
+    if n_rows != int(np.prod(shape)) or len(np.unique(flat)) != n_rows:
         raise ValueError(
             "Tidy series must contain exactly one row per combination of "
             f"{key_cols} (found duplicate or missing rows)."
@@ -367,15 +384,19 @@ def dataframe_to_set_indexed_series(
     if np.isnan(value).any():
         raise ValueError("Column 'value' must not contain empty cells.")
     values = np.empty(tuple(shape))
-    values[tuple(codes)] = value
+    values.flat[flat] = value
     return SetIndexedSeriesData(values=values, dims=tuple(key_cols), coords=coords)
 
 
-def _flatten_nested(node: Any, set_ids: List[str]) -> List[Dict[str, str]]:
+def _flatten_nested(node: Any, set_ids: List[str]) -> List[Dict[str, Any]]:
     if not set_ids:
-        return [{"value": str(node)}]
+        if isinstance(node, bool) or not isinstance(node, (int, float)):
+            raise ValueError(f"Inline values must be numbers, got {node!r}.")
+        return [{"value": node}]
     if not isinstance(node, dict):
         raise ValueError(f"Inline values need a mapping over set '{set_ids[0]}'.")
+    if any(isinstance(k, bool) for k in node):
+        raise ValueError(f"Set '{set_ids[0]}' elements must not be booleans.")
     return [
         {set_ids[0]: str(k), **row}
         for k, sub in node.items()
@@ -414,6 +435,7 @@ class DataBase:
     ) -> None:
         self._data: Dict[ComponentParameterIndex, AbstractDataStructure] = {}
         self._scenario_groups: Dict[ComponentParameterIndex, Optional[str]] = {}
+        self._series_names: Dict[ComponentParameterIndex, Optional[str]] = {}
         self._scenario_builder = scenario_builder
 
     def get_data(self, component_id: str, parameter_name: str) -> AbstractDataStructure:
@@ -425,10 +447,14 @@ class DataBase:
         parameter_name: str,
         data: AbstractDataStructure,
         scenario_group: Optional[str] = None,
+        series_name: Optional[str] = None,
     ) -> None:
+        """*series_name* is the data-series file the data was read from, named
+        in error messages."""
         idx = ComponentParameterIndex(component_id, parameter_name)
         self._data[idx] = data
         self._scenario_groups[idx] = scenario_group
+        self._series_names[idx] = series_name
 
     def get_values(
         self,
@@ -444,6 +470,8 @@ class DataBase:
 
         Returns shape ``(T, S)``, ``(T,)``, ``(S,)``, or scalar depending on
         the underlying data type; set-indexed data appends one axis per set.
+        Raises ``ValueError`` if a scenario needs a time series past the end of
+        the data.
         """
         idx = ComponentParameterIndex(component_id, parameter_name)
         raw_data = self._data[idx]
@@ -458,7 +486,79 @@ class DataBase:
                 else mc_arr
             )
 
-        return raw_data.get_value(timesteps, cols)
+        try:
+            return raw_data.get_value(timesteps, cols)
+        except IndexError:
+            # Explained only on failure, so that valid reads cost nothing more.
+            # Negative columns do not raise; validate_optim_config() reports them.
+            message = (
+                None if cols is None else self._missing_time_series(idx, mc_arr, cols)
+            )
+            if message is None:
+                raise
+            raise ValueError(message) from None
+
+    def check_time_series(
+        self,
+        component_id: str,
+        parameter_name: str,
+        mc_scenarios: Union[List[int], np.ndarray],
+    ) -> Optional[str]:
+        """Return the error ``get_values()`` would raise for a time series that
+        does not exist, None otherwise, so that it can be reported before the
+        problem is built.
+
+        Data that is missing, or whose scenarios the scenario builder refuses,
+        is left to the other checks."""
+        idx = ComponentParameterIndex(component_id, parameter_name)
+        if idx not in self._data:
+            return None
+        mc_arr = np.asarray(mc_scenarios, dtype=int)
+        cols = mc_arr
+        if self._scenario_builder:
+            try:
+                cols = self._scenario_builder.resolve_vectorized(
+                    self._scenario_groups.get(idx), mc_arr
+                )
+            except ValueError:
+                return None
+        return self._missing_time_series(idx, mc_arr, cols)
+
+    def _missing_time_series(
+        self, idx: ComponentParameterIndex, mc_scenarios: np.ndarray, cols: np.ndarray
+    ) -> Optional[str]:
+        """The error for the columns of *cols* that are not in the data of
+        *idx*, None if they all are: numpy would raise an ``IndexError``
+        without context, or read a negative column from the end."""
+        count = self._data[idx].column_count()
+        if count is None:
+            return None
+        missing = (cols < 0) | (cols >= count)
+        if not missing.any():
+            return None
+        scenarios = _sorted_distinct(mc_scenarios[missing])
+        # Distinct and sorted: several scenarios can need the same one.
+        numbers = _sorted_distinct(cols[missing]) + 1  # 1-based, as in the files
+        series = self._series_names.get(idx)
+        group = self._scenario_groups.get(idx)
+        # A scenario without a line in its group is refused by the scenario
+        # builder, so with a group every column comes from the file.
+        source = (
+            f"set by modeler-scenariobuilder.dat, group '{group}'"
+            if group is not None and self._scenario_builder is not None
+            else "default: scenario n uses time series n+1"
+        )
+        what = (
+            f"{'scenario' if len(scenarios) == 1 else 'scenarios'} "
+            f"{_compact(scenarios, 'scenarios')}: time series "
+            f"{_compact(numbers, 'time series')} "
+            f"{'does' if len(numbers) == 1 else 'do'} not exist"
+        )
+        where = f"in '{series}'" if series is not None else "in its data series"
+        return (
+            f"Component '{idx.component_id}', parameter '{idx.parameter_name}', "
+            f"{what} {where}, which has {count} time series ({source})."
+        )
 
     def get_value(
         self, index: ComponentParameterIndex, timestep: int, scenario: int
@@ -473,3 +573,32 @@ class DataBase:
         if isinstance(result, np.ndarray):
             return result.flat[0]
         return result
+
+
+def _sorted_distinct(values: np.ndarray) -> np.ndarray:
+    """*values* sorted and without duplicates; scenarios usually already are,
+    and checking it is much cheaper than ``np.unique``."""
+    if len(values) < 2 or bool(np.all(values[1:] > values[:-1])):
+        return values
+    return np.unique(values)
+
+
+def _compact(values: np.ndarray, noun: str, limit: int = 10) -> str:
+    """*values* (sorted, distinct) for a message: runs of 3 or more as ranges
+    (``4–999``), at most *limit* items, then ``…`` and the count of *noun*.
+    Loops over the runs, not the values."""
+    values = np.asarray(values)
+    ends = np.flatnonzero(np.diff(values) != 1)
+    starts = np.concatenate(([0], ends + 1))
+    stops = np.concatenate((ends, [len(values) - 1]))
+    items: List[str] = []
+    for start, stop in zip(starts, stops):
+        if len(items) > limit:
+            break
+        if stop - start >= 2:
+            items.append(f"{values[start]}–{values[stop]}")
+        else:
+            items.extend(str(v) for v in values[start : stop + 1])
+    if len(items) <= limit:
+        return ", ".join(items)
+    return ", ".join(items[:limit]) + f", … ({len(values)} {noun})"
