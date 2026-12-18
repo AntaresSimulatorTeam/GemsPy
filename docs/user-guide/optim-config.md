@@ -207,6 +207,11 @@ The horizon is split into windows of `block-length` timesteps, each starting
 solved **one after the other**; the state of inter-block dynamics (e.g. storage
 level) is carried over from one block to the next by pinning the leading
 timesteps of each block to the values the previous block already computed.
+The last block is cut at `last-time-step`, and it is the first block that
+reaches it: a block holding no timestep the previous blocks have not already
+solved is skipped.  So every timestep of the time scope is solved, a time scope
+of a single timestep is one block, and with `block-overlap: 0` the last
+timestep can be a block of its own.
 
 ~~~ yaml
 resolution:

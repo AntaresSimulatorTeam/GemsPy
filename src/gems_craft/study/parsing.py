@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import List, Optional, TextIO, Type, TypeVar, Union, overload
 
 from pydantic import Field, ValidationError, model_validator
-from yaml import safe_dump, safe_load
+from yaml import safe_dump
 
-from gems_craft.utils import ModifiedBaseModel
+from gems_craft.utils import ModifiedBaseModel, load_yaml
 
 
 class PortConnectionsSchema(ModifiedBaseModel):
