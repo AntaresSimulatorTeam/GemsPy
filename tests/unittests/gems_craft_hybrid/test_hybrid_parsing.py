@@ -97,7 +97,9 @@ system:
     - id: generator
       model: lib.demand
 """
-    with pytest.raises(ValueError, match="Duplicate component id in system: 'generator'"):
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
         parse_yaml_hybrid_system(io.StringIO(yaml_system))
 
 
