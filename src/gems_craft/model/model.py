@@ -30,6 +30,7 @@ from gems_craft.expression.expression import (
     PortFieldAggregatorNode,
     PortFieldNode,
     RelativeTimeNode,
+    SetIndexNode,
     TimeEvalNode,
     TimeShiftNode,
     TimeSumNode,
@@ -206,11 +207,12 @@ def _index_amounts(
 
 
 def _check_index_amounts(model: "Model") -> None:
-    """A time shift, time index or time sum bound (an absolute bound, or the
-    offset of a bound relative to ``t``) must be time-independent and contain
-    no variable, port field or time operator. A time shift, time index or time
-    sum with bounds must apply to an expression that depends on time (``sum(y)``
-    need not). This depends on the declared structure only, not on the data."""
+    """A time shift, time index, time sum bound (an absolute bound, or the
+    offset of a bound relative to ``t``), set index (``x[fuel=a]``) or set shift
+    (``x[fuel+a]``) must be time-independent and contain no variable, port field
+    or time operator. A time shift, time index or time sum with bounds must
+    apply to an expression that depends on time (``sum(y)`` need not). This
+    depends on the declared structure only, not on the data."""
     provider = _make_structure_provider(
         model.parameters,
         model.variables,
@@ -218,6 +220,15 @@ def _check_index_amounts(model: "Model") -> None:
     )
     for where, expr in _model_expressions(model):
         for node in _iter_nodes(expr):
+            if isinstance(node, SetIndexNode):
+                for kind, value in (
+                    ("set index", node.position),
+                    ("set shift", node.relative_shift),
+                ):
+                    if value is not None:
+                        prefix = f"Model '{model.id}', {where}: the {kind} '{print_expr(value)}'"
+                        _check_index_amount(prefix, value, provider)
+                continue
             if not isinstance(node, (TimeShiftNode, TimeEvalNode, TimeSumNode)):
                 continue
             kind = _TIME_OPERATOR_KINDS[type(node)]
