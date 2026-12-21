@@ -38,6 +38,10 @@ class ScenarioBuilder:
     line, uses the default: MC scenario ``i`` → column ``i``, as do parameters
     whose ``scenario_group`` is ``None``. A group that is not in the file is an
     error. When no file is present the builder is empty.
+
+    The group arrays must not change after the builder is created:
+    ``resolve_vectorized()`` caches the columns it resolves and never clears
+    them.
     """
 
     # What the file says: the column of each scenario, _NO_LINE for a gap.
