@@ -25,6 +25,7 @@ from gems_craft.study.data import (
     ScenarioSeriesData,
     TimeScenarioSeriesData,
     TimeSeriesData,
+    check_scenario_ids,
     compact_numbers,
     dataframe_to_scenario_series,
     dataframe_to_time_series,
@@ -414,6 +415,32 @@ def test_database_missing_time_series_shared_by_scenarios_is_listed_once(
         "7, 12 do not exist in 'wind_data', which has 4 time series "
         "(set by modeler-scenariobuilder.dat, group 'wind')."
     )
+
+
+@pytest.mark.parametrize(
+    "cached, scenarios",
+    [(None, [-1]), ([0, 1, 2], [-1]), (None, [-1, 0])],
+    ids=["fresh", "after-a-call", "with-a-valid-one"],
+)
+def test_check_time_series_reports_a_negative_scenario(
+    tmp_path: Path, cached: Optional[list], scenarios: list
+) -> None:
+    """The same error whatever the scenario builder has cached: a negative
+    scenario would read its cache from the end."""
+    db = _wind_database(tmp_path, "wind, 0 = 3\nwind, 1 = 2\n")
+    if cached is not None:
+        db.get_values("wind_farm", "p_max", [0], cached)
+
+    assert db.check_time_series("wind_farm", "p_max", scenarios) == [
+        "MC scenarios start at 0, got -1."
+    ]
+
+
+def test_check_scenario_ids() -> None:
+    check_scenario_ids([])
+    check_scenario_ids([0, 3])
+    with pytest.raises(ValueError, match=r"^MC scenarios start at 0, got -3, -1\.$"):
+        check_scenario_ids([2, -1, -3, -1])
 
 
 def test_database_one_missing_time_series_for_many_scenarios() -> None:

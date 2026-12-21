@@ -261,7 +261,8 @@ class DataBase:
 
         Returns shape ``(T, S)``, ``(T,)``, ``(S,)``, or scalar depending on
         the underlying data type. Raises ``ValueError`` if a scenario needs a
-        time series past the end of the data.
+        time series past the end of the data. Scenarios must not be negative:
+        ``check_scenario_ids()`` is called where they come in, not on each read.
         """
         idx = ComponentParameterIndex(component_id, parameter_name)
         raw_data = self._data[idx]
@@ -280,7 +281,6 @@ class DataBase:
             return raw_data.get_value(timesteps, cols)
         except IndexError:
             # Explained only on failure, so that valid reads cost nothing more.
-            # Negative columns do not raise; validate_optim_config() reports them.
             messages = (
                 [] if cols is None else self._missing_time_series(idx, mc_arr, cols)
             )
@@ -296,21 +296,22 @@ class DataBase:
     ) -> List[str]:
         """Return the errors ``get_values()`` would raise for these scenarios,
         none if it would not, so that they can be reported before the problem
-        is built: a time series that does not exist, or a scenario group that
-        is not in the scenario builder. Missing data is left to the other
-        checks."""
+        is built: a negative scenario, a time series that does not exist, or a
+        scenario group that is not in the scenario builder. Missing data is
+        left to the other checks."""
         idx = ComponentParameterIndex(component_id, parameter_name)
         if idx not in self._data:
             return []
         mc_arr = np.asarray(mc_scenarios, dtype=int)
         cols = mc_arr
-        if self._scenario_builder:
-            try:
+        try:
+            check_scenario_ids(mc_arr)
+            if self._scenario_builder:
                 cols = self._scenario_builder.resolve_vectorized(
                     self._scenario_groups.get(idx), mc_arr
                 )
-            except ValueError as error:  # a group not in the scenario builder
-                return [str(error)]
+        except ValueError as error:
+            return [str(error)]
         return self._missing_time_series(idx, mc_arr, cols)
 
     def _missing_time_series(
@@ -319,11 +320,11 @@ class DataBase:
         """The errors for the columns of *cols* that are not in the data of
         *idx*, one per source of the time series number (a line of the scenario
         builder, or the default), none if they all are: numpy would raise an
-        ``IndexError`` without context, or read a negative column from the end."""
+        ``IndexError`` without context."""
         count = self._data[idx].column_count()
         if count is None:
             return []
-        missing = (cols < 0) | (cols >= count)
+        missing = cols >= count
         if not missing.any():
             return []
         group = self._scenario_groups.get(idx)
@@ -370,6 +371,20 @@ class DataBase:
         if isinstance(result, np.ndarray):
             return result.flat[0]
         return result
+
+
+def check_scenario_ids(scenario_ids: Union[List[int], np.ndarray]) -> None:
+    """Raise ``ValueError`` for a negative MC scenario: numpy would read it
+    from the end of an array, and what it reads would depend on the scenario
+    builder's cache. Called where scenarios come in (``build_problem()``,
+    ``check_time_series()``), not on each read."""
+    mc = np.asarray(scenario_ids, dtype=int)
+    if len(mc) and mc.min() < 0:
+        negative = np.unique(mc[mc < 0])
+        raise ValueError(
+            f"MC scenarios start at 0, got "
+            f"{compact_numbers(negative, 'negative scenarios')}."
+        )
 
 
 def _sorted_distinct(values: np.ndarray) -> np.ndarray:
