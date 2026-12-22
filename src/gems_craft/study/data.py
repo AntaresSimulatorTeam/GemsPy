@@ -340,12 +340,12 @@ class DataBase:
         missing = cols >= count
         if not missing.any():
             return []
+        missing_scenarios = mc_scenarios[missing]
+        missing_cols = cols[missing]
         group = entry.scenario_group
-        from_file = np.zeros(int(missing.sum()), dtype=bool)
+        from_file = np.zeros(len(missing_scenarios), dtype=bool)
         if group is not None and self._scenario_builder is not None:
-            from_file = self._scenario_builder.is_from_file(
-                group, mc_scenarios[missing]
-            )
+            from_file = self._scenario_builder.is_from_file(group, missing_scenarios)
         sources = (
             (from_file, f"set by modeler-scenariobuilder.dat, group '{group}'"),
             (~from_file, "default: scenario n uses time series n+1"),
@@ -356,9 +356,9 @@ class DataBase:
         for selected, source in sources:
             if not selected.any():
                 continue
-            scenarios = _sorted_distinct(mc_scenarios[missing][selected])
+            scenarios = np.unique(missing_scenarios[selected])
             # Distinct and sorted: several scenarios can need the same one.
-            numbers = _sorted_distinct(cols[missing][selected]) + 1  # 1-based
+            numbers = np.unique(missing_cols[selected]) + 1  # 1-based
             what = (
                 f"{'scenario' if len(scenarios) == 1 else 'scenarios'} "
                 f"{compact_numbers(scenarios, 'scenarios')}: time series "
@@ -398,14 +398,6 @@ def check_scenario_ids(scenario_ids: Union[List[int], np.ndarray]) -> None:
             f"MC scenarios start at 0, got "
             f"{compact_numbers(negative, 'negative scenarios')}."
         )
-
-
-def _sorted_distinct(values: np.ndarray) -> np.ndarray:
-    """*values* sorted and without duplicates; scenarios usually already are,
-    and checking it is much cheaper than ``np.unique``."""
-    if len(values) < 2 or bool(np.all(values[1:] > values[:-1])):
-        return values
-    return np.unique(values)
 
 
 def compact_numbers(values: np.ndarray, noun: str, limit: int = 10) -> str:
