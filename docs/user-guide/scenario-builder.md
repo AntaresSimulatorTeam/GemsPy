@@ -68,8 +68,8 @@ wind, 2 = 1
 
 This applies to a gap (no line for scenario 1 between lines for 0 and 2) and
 to the scenarios after the group's last line. Before the run, a `UserWarning`
-per group lists the selected scenarios that use the default, so that a
-forgotten line does not go unnoticed:
+per group in use lists the selected scenarios that use the default, so that
+a forgotten line does not go unnoticed:
 
 ```
 Scenario group 'wind': scenarios 0, 1, 3 have no line in modeler-scenariobuilder.dat and use the default (scenario n uses time series n+1).
@@ -166,6 +166,10 @@ col_indices = sb.resolve_vectorized(None, mc_scenarios)
 # Which scenarios have no line in each group, and use the default
 sb.scenarios_without_line([0, 1, 2, 3, 4, 5])
 # → {"wind": [4, 5], "demand": [4, 5]}
+
+# Only some groups
+sb.scenarios_without_line([0, 1, 2, 3, 4, 5], groups=["wind"])
+# → {"wind": [4, 5]}
 ~~~
 
 !!! note

@@ -240,6 +240,14 @@ class DataBase:
     def get_data(self, component_id: str, parameter_name: str) -> AbstractDataStructure:
         return self._entries[ComponentParameterIndex(component_id, parameter_name)].data
 
+    def get_scenario_group(
+        self, component_id: str, parameter_name: str
+    ) -> Optional[str]:
+        """The scenario group the parameter's data is read with, ``None`` if
+        it has none or no data."""
+        entry = self._entries.get(ComponentParameterIndex(component_id, parameter_name))
+        return None if entry is None else entry.scenario_group
+
     def add_data(
         self,
         component_id: str,

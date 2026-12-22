@@ -325,29 +325,38 @@ def _check_time_series_exist(
     database: "DataBase",
     scenario_ids: List[int],
     errors: List[str],
-) -> None:
+) -> List[str]:
     """Report the scenario-dependent parameters whose data has no time series
     for some selected scenarios, or whose scenario group is not in the
-    scenario builder: the problem builder reads only those per scenario."""
+    scenario builder: the problem builder reads only those per scenario.
+    Return the scenario groups of these parameters, in order, once each."""
     scenarios = np.asarray(scenario_ids, dtype=int)  # once, not per parameter
     found: Dict[str, None] = {}  # in order, once: a group is shared
+    groups: Dict[str, None] = {}
     for component in system.all_components:
         for parameter in component.model.parameters.values():
             if not parameter.structure.scenario:
                 continue
+            group = database.get_scenario_group(component.id, parameter.name)
+            if group is not None:
+                groups[group] = None
             for message in database.check_time_series(
                 component.id, parameter.name, scenarios
             ):
                 found[message] = None
     errors.extend(found)
+    return list(groups)
 
 
 def _warn_scenarios_without_line(
-    scenario_builder: "ScenarioBuilder", scenario_ids: List[int]
+    scenario_builder: "ScenarioBuilder",
+    scenario_ids: List[int],
+    groups: Optional[List[str]],
 ) -> None:
-    """One warning per group for the selected scenarios that have no line in
-    it, so that a forgotten line does not go unnoticed."""
-    without_line = scenario_builder.scenarios_without_line(scenario_ids)
+    """One warning per group of *groups* (every group of the file if
+    ``None``) for the selected scenarios that have no line in it, so that a
+    forgotten line does not go unnoticed."""
+    without_line = scenario_builder.scenarios_without_line(scenario_ids, groups)
     for group, scenarios in without_line.items():
         plural = len(scenarios) > 1
         warnings.warn(
@@ -380,7 +389,9 @@ def validate_optim_config(
       time-dependence the heuristic function expects.
     - The scenario scope selects at least one scenario.
     - If ``scenario_builder`` is provided, a ``UserWarning`` per group lists
-      the selected scenarios without a line in it, which use the default.
+      the selected scenarios without a line in it, which use the default:
+      the groups that scenario-dependent parameters use if ``database`` is
+      provided, every group of the file otherwise.
     - If ``database`` is provided, every selected scenario has a time series
       in the data of each scenario-dependent parameter, and every scenario
       group of those parameters is in the scenario builder.
@@ -394,13 +405,14 @@ def validate_optim_config(
         errors.append(
             "The scenario scope selects no scenario: check 'include' and 'exclude'"
         )
+    used_groups: Optional[List[str]] = None
+    if database is not None and config.scenario_scope.scenario_ids:
+        used_groups = _check_time_series_exist(
+            system, database, config.scenario_scope.scenario_ids, errors
+        )
     if scenario_builder is not None:
         _warn_scenarios_without_line(
-            scenario_builder, config.scenario_scope.scenario_ids
-        )
-    if database is not None and config.scenario_scope.scenario_ids:
-        _check_time_series_exist(
-            system, database, config.scenario_scope.scenario_ids, errors
+            scenario_builder, config.scenario_scope.scenario_ids, used_groups
         )
 
     for model_config in config.models:

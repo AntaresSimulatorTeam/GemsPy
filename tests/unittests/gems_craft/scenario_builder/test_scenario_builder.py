@@ -137,6 +137,8 @@ def test_scenarios_without_line(tmp_path: Path) -> None:
 
     assert sb.scenarios_without_line([0, 1, 2]) == {"wind": [1], "load": [2]}
     assert sb.scenarios_without_line([0]) == {}
+    # Only the groups asked for; one not in the file is skipped.
+    assert sb.scenarios_without_line([0, 1, 2], ["load", "solar"]) == {"load": [2]}
 
 
 def test_load_refuses_a_negative_scenario(tmp_path: Path) -> None:

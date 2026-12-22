@@ -154,7 +154,8 @@ runs scenario 0 only.
 If a [scenario builder](scenario-builder.md) file is present,
 `validate_optim_config()` warns, once per scenario group, about the selected
 scenarios that have no line in it: they use the default (scenario `n` uses
-time series `n + 1`).
+time series `n + 1`). Only the groups that scenario-dependent parameters use
+are checked, so a group in the file that no component uses does not warn.
 
 It also checks that every selected scenario has a time series in the data of
 each scenario-dependent parameter, with or without a scenario builder, and

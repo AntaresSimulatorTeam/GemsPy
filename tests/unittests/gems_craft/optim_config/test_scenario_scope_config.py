@@ -339,6 +339,55 @@ def test_validate_optim_config_accepts_existing_time_series() -> None:
     validate_optim_config(config, system, None, database)  # must not raise
 
 
+def test_validate_optim_config_warns_only_for_groups_in_use() -> None:
+    """A group in the file that no scenario-dependent parameter uses does not
+    warn: here 'solar', and 'load', used only by a constant parameter."""
+    import pandas as pd
+
+    from gems_craft.expression.indexing_structure import IndexingStructure
+    from gems_craft.model.model import model
+    from gems_craft.model.parameter import float_parameter
+    from gems_craft.optim_config.parsing import OptimConfig
+    from gems_craft.optim_config.validation import validate_optim_config
+    from gems_craft.study.data import ConstantData, DataBase, TimeScenarioSeriesData
+    from gems_craft.study.scenario_builder import ScenarioBuilder
+    from gems_craft.study.system import System, create_component
+
+    farm = model(
+        id="farm",
+        parameters=[
+            float_parameter("p_max", IndexingStructure(time=True, scenario=True)),
+            float_parameter("cost", IndexingStructure(time=False, scenario=False)),
+        ],
+    )
+    sb = ScenarioBuilder(
+        _group_arrays={
+            "wind": np.array([1]),
+            "load": np.array([0]),
+            "solar": np.array([0]),
+        }
+    )
+    database = DataBase(sb)
+    system = System(id="test")
+    system.add_component(create_component(model=farm, id="north"))
+    database.add_data(
+        "north",
+        "p_max",
+        TimeScenarioSeriesData(pd.DataFrame(np.ones((2, 4)))),
+        scenario_group="wind",
+    )
+    database.add_data("north", "cost", ConstantData(1), scenario_group="load")
+    config = OptimConfig.model_validate({"scenario-scope": {"include": ["0-2"]}})
+
+    with pytest.warns(UserWarning) as record:
+        validate_optim_config(config, system, sb, database)
+    assert [str(w.message) for w in record] == [
+        "Scenario group 'wind': scenarios 1, 2 have no line in "
+        "modeler-scenariobuilder.dat and use the default "
+        "(scenario n uses time series n+1)."
+    ]
+
+
 def test_validate_optim_config_rejects_a_group_not_in_the_scenario_builder() -> None:
     """Reported once before the run, though two components use the group."""
     import pandas as pd

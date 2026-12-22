@@ -45,8 +45,8 @@ All notable changes to GemsPy are documented here.
 - **Scenario builder: scenarios without a line use the default** (scenario
   `n` uses time series `n + 1`), in a gap and after a group's last line,
   instead of raising a `ValueError`. Only the lines that differ from the
-  default are needed. Before the run, a `UserWarning` per group lists the
-  selected scenarios that use the default.
+  default are needed. Before the run, a `UserWarning` per group in use lists
+  the selected scenarios that use the default.
 - A `scenario-group` that is not in `modeler-scenariobuilder.dat` is reported
   by `validate_optim_config(..., database=...)`, before any problem is built.
 
