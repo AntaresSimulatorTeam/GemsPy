@@ -145,13 +145,6 @@ def test_load_refuses_a_negative_scenario(tmp_path: Path) -> None:
         _load(tmp_path, "wind, 0 = 1\nwind, 1 = 2\nwind, -1 = 4\n")
 
 
-def test_validate_mc_scenarios_is_deprecated(
-    scenario_builder: ScenarioBuilder,
-) -> None:
-    with pytest.warns(DeprecationWarning, match="scenarios_without_line"):
-        assert scenario_builder.validate_mc_scenarios([0, 99]) == []
-
-
 def test_cache_covers_only_the_scenarios_asked_for(tmp_path: Path) -> None:
     """A line with a very large scenario (a typo) does not grow the cache."""
     sb = _load(tmp_path, "wind, 1 = 3\nwind, 10000000 = 1\n")

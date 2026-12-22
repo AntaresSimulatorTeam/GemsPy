@@ -10,7 +10,6 @@
 #
 # This file is part of the Antares project.
 
-import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -113,18 +112,6 @@ class ScenarioBuilder:
             if len(missing):
                 without_line[group] = missing.tolist()
         return without_line
-
-    def validate_mc_scenarios(self, scenario_ids: List[int]) -> List[str]:
-        """Deprecated: a scenario without a line uses the default, so there is
-        nothing to report; see ``scenarios_without_line()``."""
-        warnings.warn(
-            "ScenarioBuilder.validate_mc_scenarios() is deprecated and will be "
-            "removed in a following release: scenarios without a line use the "
-            "default. Use scenarios_without_line().",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return []
 
     @classmethod
     def load(cls, path: Path) -> "ScenarioBuilder":

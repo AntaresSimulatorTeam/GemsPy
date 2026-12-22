@@ -22,8 +22,11 @@ All notable changes to GemsPy are documented here.
 
 ### Deprecated
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
-- `ScenarioBuilder.validate_mc_scenarios()`: there is nothing to report, it
-  returns an empty list. Use `scenarios_without_line()`.
+
+### Removed
+- **Breaking** - `ScenarioBuilder.validate_mc_scenarios()`: a scenario without
+  a line uses the default, so there is nothing to report. Use
+  `scenarios_without_line()` to list the scenarios that use the default.
 
 ### Fixed
 - A scenario that needs a time series the data-series file does not have
