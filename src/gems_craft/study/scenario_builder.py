@@ -12,7 +12,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Union
 
 import numpy as np
 
@@ -104,21 +104,21 @@ class ScenarioBuilder:
 
     def scenarios_without_line(
         self,
-        scenario_ids: List[int],
+        scenario_ids: Union[List[int], np.ndarray],
         groups: Optional[Iterable[str]] = None,
-    ) -> Dict[str, List[int]]:
-        """For each group, the scenarios of *scenario_ids* that have no line in
-        it and use the default; groups where all have a line are left out.
-        *groups* limits it to those groups, skipping any not in the file;
-        ``None`` means every group of the file."""
-        mc = np.asarray(sorted(scenario_ids), dtype=int)
-        without_line: Dict[str, List[int]] = {}
+    ) -> Dict[str, np.ndarray]:
+        """For each group, the scenarios of *scenario_ids* (sorted, distinct)
+        that have no line in it and use the default; groups where all have a
+        line are left out. *groups* limits it to those groups, skipping any
+        not in the file; ``None`` means every group of the file."""
+        mc = np.unique(np.asarray(scenario_ids, dtype=int))
+        without_line: Dict[str, np.ndarray] = {}
         for group in self._group_arrays if groups is None else groups:
             if group not in self._group_arrays:
                 continue
             missing = mc[~self.is_from_file(group, mc)]
             if len(missing):
-                without_line[group] = missing.tolist()
+                without_line[group] = missing
         return without_line
 
     @classmethod

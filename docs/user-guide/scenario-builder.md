@@ -165,11 +165,11 @@ col_indices = sb.resolve_vectorized(None, mc_scenarios)
 
 # Which scenarios have no line in each group, and use the default
 sb.scenarios_without_line([0, 1, 2, 3, 4, 5])
-# → {"wind": [4, 5], "demand": [4, 5]}
+# → {"wind": array([4, 5]), "demand": array([4, 5])}
 
 # Only some groups
 sb.scenarios_without_line([0, 1, 2, 3, 4, 5], groups=["wind"])
-# → {"wind": [4, 5]}
+# → {"wind": array([4, 5])}
 ~~~
 
 !!! note

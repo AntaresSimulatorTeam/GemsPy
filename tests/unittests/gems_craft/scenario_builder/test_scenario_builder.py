@@ -135,10 +135,23 @@ def test_is_from_file(tmp_path: Path) -> None:
 def test_scenarios_without_line(tmp_path: Path) -> None:
     sb = _load(tmp_path, "wind, 0 = 1\nwind, 2 = 1\nload, 0 = 1\nload, 1 = 1\n")
 
-    assert sb.scenarios_without_line([0, 1, 2]) == {"wind": [1], "load": [2]}
+    def as_lists(without_line: dict) -> dict:
+        return {group: s.tolist() for group, s in without_line.items()}
+
+    assert as_lists(sb.scenarios_without_line([0, 1, 2])) == {
+        "wind": [1],
+        "load": [2],
+    }
     assert sb.scenarios_without_line([0]) == {}
+    # Sorted and distinct, whatever the order of the scenarios.
+    assert as_lists(sb.scenarios_without_line([3, 1, 3])) == {
+        "wind": [1, 3],
+        "load": [3],
+    }
     # Only the groups asked for; one not in the file is skipped.
-    assert sb.scenarios_without_line([0, 1, 2], ["load", "solar"]) == {"load": [2]}
+    assert as_lists(sb.scenarios_without_line([0, 1, 2], ["load", "solar"])) == {
+        "load": [2]
+    }
 
 
 def test_load_refuses_a_negative_scenario(tmp_path: Path) -> None:

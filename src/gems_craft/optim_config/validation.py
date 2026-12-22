@@ -362,7 +362,7 @@ def _warn_scenarios_without_line(
         warnings.warn(
             f"Scenario group '{group}': "
             f"{'scenarios' if plural else 'scenario'} "
-            f"{compact_numbers(np.asarray(scenarios), 'scenarios')} "
+            f"{compact_numbers(scenarios, 'scenarios')} "
             f"{'have' if plural else 'has'} no line in modeler-scenariobuilder.dat "
             f"and {'use' if plural else 'uses'} the default "
             "(scenario n uses time series n+1).",
