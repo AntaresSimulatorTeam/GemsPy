@@ -216,10 +216,10 @@ def test_build_data_base_param_group_overrides_component_group(
 
     # p_max has param-group; cost has component-group (constant so group is irrelevant)
     idx_pmax = ComponentParameterIndex("G", "p_max")
-    assert db._scenario_groups[idx_pmax] == "param-group"
+    assert db._entries[idx_pmax].scenario_group == "param-group"
 
     idx_cost = ComponentParameterIndex("G", "cost")
-    assert db._scenario_groups[idx_cost] == "component-group"
+    assert db._entries[idx_cost].scenario_group == "component-group"
 
 
 # ---------------------------------------------------------------------------

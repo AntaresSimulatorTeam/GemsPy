@@ -212,6 +212,16 @@ class ComponentParameterIndex:
     parameter_name: str
 
 
+@dataclass(frozen=True)
+class _Entry:
+    """The data of one parameter, with what is needed to read it per scenario
+    and to name its file in error messages."""
+
+    data: AbstractDataStructure
+    scenario_group: Optional[str] = None
+    series_name: Optional[str] = None
+
+
 class DataBase:
     """Container for component parameter data.
 
@@ -224,13 +234,11 @@ class DataBase:
         self,
         scenario_builder: Optional["ScenarioBuilder"] = None,
     ) -> None:
-        self._data: Dict[ComponentParameterIndex, AbstractDataStructure] = {}
-        self._scenario_groups: Dict[ComponentParameterIndex, Optional[str]] = {}
-        self._series_names: Dict[ComponentParameterIndex, Optional[str]] = {}
+        self._entries: Dict[ComponentParameterIndex, _Entry] = {}
         self._scenario_builder = scenario_builder
 
     def get_data(self, component_id: str, parameter_name: str) -> AbstractDataStructure:
-        return self._data[ComponentParameterIndex(component_id, parameter_name)]
+        return self._entries[ComponentParameterIndex(component_id, parameter_name)].data
 
     def add_data(
         self,
@@ -243,9 +251,16 @@ class DataBase:
         """*series_name* is the data-series file the data was read from, named
         in error messages."""
         idx = ComponentParameterIndex(component_id, parameter_name)
-        self._data[idx] = data
-        self._scenario_groups[idx] = scenario_group
-        self._series_names[idx] = series_name
+        self._entries[idx] = _Entry(data, scenario_group, series_name)
+
+    def _columns(self, entry: _Entry, mc_scenarios: np.ndarray) -> np.ndarray:
+        """The data-series columns of *mc_scenarios* for *entry*. Raises
+        ``ValueError`` for a scenario group not in the scenario builder."""
+        if self._scenario_builder is None:
+            return mc_scenarios
+        return self._scenario_builder.resolve_vectorized(
+            entry.scenario_group, mc_scenarios
+        )
 
     def get_values(
         self,
@@ -265,24 +280,21 @@ class DataBase:
         ``check_scenario_ids()`` is called where they come in, not on each read.
         """
         idx = ComponentParameterIndex(component_id, parameter_name)
-        raw_data = self._data[idx]
-        group = self._scenario_groups.get(idx)
+        entry = self._entries[idx]
 
         cols: Optional[np.ndarray] = None
         if mc_scenarios is not None:
             mc_arr = np.asarray(mc_scenarios, dtype=int)
-            cols = (
-                self._scenario_builder.resolve_vectorized(group, mc_arr)
-                if self._scenario_builder
-                else mc_arr
-            )
+            cols = self._columns(entry, mc_arr)
 
         try:
-            return raw_data.get_value(timesteps, cols)
+            return entry.data.get_value(timesteps, cols)
         except IndexError:
             # Explained only on failure, so that valid reads cost nothing more.
             messages = (
-                [] if cols is None else self._missing_time_series(idx, mc_arr, cols)
+                []
+                if cols is None
+                else self._missing_time_series(idx, entry, mc_arr, cols)
             )
             if not messages:
                 raise
@@ -300,34 +312,35 @@ class DataBase:
         scenario group that is not in the scenario builder. Missing data is
         left to the other checks."""
         idx = ComponentParameterIndex(component_id, parameter_name)
-        if idx not in self._data:
+        entry = self._entries.get(idx)
+        if entry is None:
             return []
         mc_arr = np.asarray(mc_scenarios, dtype=int)
-        cols = mc_arr
         try:
             check_scenario_ids(mc_arr)
-            if self._scenario_builder:
-                cols = self._scenario_builder.resolve_vectorized(
-                    self._scenario_groups.get(idx), mc_arr
-                )
+            cols = self._columns(entry, mc_arr)
         except ValueError as error:
             return [str(error)]
-        return self._missing_time_series(idx, mc_arr, cols)
+        return self._missing_time_series(idx, entry, mc_arr, cols)
 
     def _missing_time_series(
-        self, idx: ComponentParameterIndex, mc_scenarios: np.ndarray, cols: np.ndarray
+        self,
+        idx: ComponentParameterIndex,
+        entry: _Entry,
+        mc_scenarios: np.ndarray,
+        cols: np.ndarray,
     ) -> List[str]:
         """The errors for the columns of *cols* that are not in the data of
-        *idx*, one per source of the time series number (a line of the scenario
+        *entry*, one per source of the time series number (a line of the scenario
         builder, or the default), none if they all are: numpy would raise an
         ``IndexError`` without context."""
-        count = self._data[idx].column_count()
+        count = entry.data.column_count()
         if count is None:
             return []
         missing = cols >= count
         if not missing.any():
             return []
-        group = self._scenario_groups.get(idx)
+        group = entry.scenario_group
         from_file = np.zeros(int(missing.sum()), dtype=bool)
         if group is not None and self._scenario_builder is not None:
             from_file = self._scenario_builder.is_from_file(
@@ -337,7 +350,7 @@ class DataBase:
             (from_file, f"set by modeler-scenariobuilder.dat, group '{group}'"),
             (~from_file, "default: scenario n uses time series n+1"),
         )
-        series = self._series_names.get(idx)
+        series = entry.series_name
         where = f"in '{series}'" if series is not None else "in its data series"
         messages = []
         for selected, source in sources:
