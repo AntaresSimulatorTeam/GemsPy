@@ -9,6 +9,8 @@ All notable changes to GemsPy are documented here.
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
   (`DisplayPriority` enum).
+- `ScenarioBuilder.is_from_file()` and `scenarios_without_line()`: which
+  scenarios have a line in a group, and which use the default.
 
 ### Changed
 - Xpress now receives the problem in memory through linopy's direct API, like
@@ -40,6 +42,18 @@ All notable changes to GemsPy are documented here.
 - **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
+- **Scenario builder: scenarios without a line use the default** (scenario
+  `n` uses time series `n + 1`), in a gap and after a group's last line,
+  instead of raising a `ValueError`. Only the lines that differ from the
+  default are needed. Before the run, a `UserWarning` per group in use lists
+  the selected scenarios that use the default.
+- A `scenario-group` that is not in `modeler-scenariobuilder.dat` is reported
+  by `validate_optim_config(..., database=...)`, before any problem is built.
+
+### Removed
+- **Breaking** - `ScenarioBuilder.validate_mc_scenarios()`: a scenario without
+  a line uses the default, so there is nothing to report. Use
+  `scenarios_without_line()` to list the scenarios that use the default.
 
 ### Fixed
 - `x[d]` with `d` varying per component or per scenario read `x` at the
@@ -78,6 +92,20 @@ All notable changes to GemsPy are documented here.
   raises a `ValueError` instead of a `KeyError`. Errors name the file that was
   read and give locations from the root of the file (e.g.
   `system.components.0.bogus`).
+- A scenario that needs a time series the data-series file does not have
+  raises a `ValueError` naming the component, the parameter, the scenarios,
+  the file and where the time series number came from, instead of a numpy
+  `IndexError`. `SimulationSession.run()` reports it before building any
+  problem, through `validate_optim_config(..., database=...)`.
+- `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
+  to read the last column of the file.
+- `modeler-scenariobuilder.dat` refuses a negative MC scenario. It used to
+  overwrite the line of the group's last scenario.
+- `modeler-scenariobuilder.dat` refuses an MC scenario set twice in the same
+  group. The last line used to win silently.
+- `build_problem()`, `build_decomposed_problems()` and
+  `DataBase.check_time_series()` refuse a negative MC scenario. Numpy read it
+  from the end of an array.
 
 ## [0.4.0] - 2026-11-20
 
@@ -115,13 +143,6 @@ changes, marked **Breaking** below.
 - `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
 
 ### Fixed
-- A scenario that needs a time series the data-series file does not have
-  raises a `ValueError` naming the component, the parameter, the scenarios,
-  the file and where the time series number came from, instead of a numpy
-  `IndexError`. `SimulationSession.run()` reports it before building any
-  problem, through `validate_optim_config(..., database=...)`.
-- `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
-  to read the last column of the file.
 - A port field defined by a constant expression (e.g. `definition: 0`) no
   longer makes `build_problem` fail when its component is connected; the
   constant is contributed once per connection.

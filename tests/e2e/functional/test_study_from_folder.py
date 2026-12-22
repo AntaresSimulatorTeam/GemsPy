@@ -19,7 +19,7 @@ def test_load_study():
     study = load_study(study_dir)
     assert len(study.system.components) == 12
     assert len(study.system.connections) == 11
-    assert len(study.database._data) == 76
+    assert len(study.database._entries) == 76
 
 
 def test_run_study(tmp_path: Path) -> None:

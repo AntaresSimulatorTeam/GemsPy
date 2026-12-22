@@ -212,6 +212,16 @@ class ComponentParameterIndex:
     parameter_name: str
 
 
+@dataclass(frozen=True)
+class _Entry:
+    """The data of one parameter, with what is needed to read it per scenario
+    and to name its file in error messages."""
+
+    data: AbstractDataStructure
+    scenario_group: Optional[str] = None
+    series_name: Optional[str] = None
+
+
 class DataBase:
     """Container for component parameter data.
 
@@ -224,13 +234,19 @@ class DataBase:
         self,
         scenario_builder: Optional["ScenarioBuilder"] = None,
     ) -> None:
-        self._data: Dict[ComponentParameterIndex, AbstractDataStructure] = {}
-        self._scenario_groups: Dict[ComponentParameterIndex, Optional[str]] = {}
-        self._series_names: Dict[ComponentParameterIndex, Optional[str]] = {}
+        self._entries: Dict[ComponentParameterIndex, _Entry] = {}
         self._scenario_builder = scenario_builder
 
     def get_data(self, component_id: str, parameter_name: str) -> AbstractDataStructure:
-        return self._data[ComponentParameterIndex(component_id, parameter_name)]
+        return self._entries[ComponentParameterIndex(component_id, parameter_name)].data
+
+    def get_scenario_group(
+        self, component_id: str, parameter_name: str
+    ) -> Optional[str]:
+        """The scenario group the parameter's data is read with, ``None`` if
+        it has none or no data."""
+        entry = self._entries.get(ComponentParameterIndex(component_id, parameter_name))
+        return None if entry is None else entry.scenario_group
 
     def add_data(
         self,
@@ -243,9 +259,16 @@ class DataBase:
         """*series_name* is the data-series file the data was read from, named
         in error messages."""
         idx = ComponentParameterIndex(component_id, parameter_name)
-        self._data[idx] = data
-        self._scenario_groups[idx] = scenario_group
-        self._series_names[idx] = series_name
+        self._entries[idx] = _Entry(data, scenario_group, series_name)
+
+    def _columns(self, entry: _Entry, mc_scenarios: np.ndarray) -> np.ndarray:
+        """The data-series columns of *mc_scenarios* for *entry*. Raises
+        ``ValueError`` for a scenario group not in the scenario builder."""
+        if self._scenario_builder is None:
+            return mc_scenarios
+        return self._scenario_builder.resolve_vectorized(
+            entry.scenario_group, mc_scenarios
+        )
 
     def get_values(
         self,
@@ -261,94 +284,100 @@ class DataBase:
 
         Returns shape ``(T, S)``, ``(T,)``, ``(S,)``, or scalar depending on
         the underlying data type. Raises ``ValueError`` if a scenario needs a
-        time series past the end of the data.
+        time series past the end of the data. Scenarios must not be negative:
+        ``check_scenario_ids()`` is called where they come in, not on each read.
         """
         idx = ComponentParameterIndex(component_id, parameter_name)
-        raw_data = self._data[idx]
-        group = self._scenario_groups.get(idx)
+        entry = self._entries[idx]
 
         cols: Optional[np.ndarray] = None
         if mc_scenarios is not None:
             mc_arr = np.asarray(mc_scenarios, dtype=int)
-            cols = (
-                self._scenario_builder.resolve_vectorized(group, mc_arr)
-                if self._scenario_builder
-                else mc_arr
-            )
+            cols = self._columns(entry, mc_arr)
 
         try:
-            return raw_data.get_value(timesteps, cols)
+            return entry.data.get_value(timesteps, cols)
         except IndexError:
             # Explained only on failure, so that valid reads cost nothing more.
-            # Negative columns do not raise; validate_optim_config() reports them.
-            message = (
-                None if cols is None else self._missing_time_series(idx, mc_arr, cols)
+            messages = (
+                []
+                if cols is None
+                else self._missing_time_series(idx, entry, mc_arr, cols)
             )
-            if message is None:
+            if not messages:
                 raise
-            raise ValueError(message) from None
+            raise ValueError("\n".join(messages)) from None
 
     def check_time_series(
         self,
         component_id: str,
         parameter_name: str,
         mc_scenarios: Union[List[int], np.ndarray],
-    ) -> Optional[str]:
-        """Return the error ``get_values()`` would raise for a time series that
-        does not exist, None otherwise, so that it can be reported before the
-        problem is built.
-
-        Data that is missing, or whose scenarios the scenario builder refuses,
-        is left to the other checks."""
+    ) -> List[str]:
+        """Return the errors ``get_values()`` would raise for these scenarios,
+        none if it would not, so that they can be reported before the problem
+        is built: a negative scenario, a time series that does not exist, or a
+        scenario group that is not in the scenario builder. Missing data is
+        left to the other checks."""
         idx = ComponentParameterIndex(component_id, parameter_name)
-        if idx not in self._data:
-            return None
+        entry = self._entries.get(idx)
+        if entry is None:
+            return []
         mc_arr = np.asarray(mc_scenarios, dtype=int)
-        cols = mc_arr
-        if self._scenario_builder:
-            try:
-                cols = self._scenario_builder.resolve_vectorized(
-                    self._scenario_groups.get(idx), mc_arr
-                )
-            except ValueError:
-                return None
-        return self._missing_time_series(idx, mc_arr, cols)
+        try:
+            check_scenario_ids(mc_arr)
+            cols = self._columns(entry, mc_arr)
+        except ValueError as error:
+            return [str(error)]
+        return self._missing_time_series(idx, entry, mc_arr, cols)
 
     def _missing_time_series(
-        self, idx: ComponentParameterIndex, mc_scenarios: np.ndarray, cols: np.ndarray
-    ) -> Optional[str]:
-        """The error for the columns of *cols* that are not in the data of
-        *idx*, None if they all are: numpy would raise an ``IndexError``
-        without context, or read a negative column from the end."""
-        count = self._data[idx].column_count()
+        self,
+        idx: ComponentParameterIndex,
+        entry: _Entry,
+        mc_scenarios: np.ndarray,
+        cols: np.ndarray,
+    ) -> List[str]:
+        """The errors for the columns of *cols* that are not in the data of
+        *entry*, one per source of the time series number (a line of the scenario
+        builder, or the default), none if they all are: numpy would raise an
+        ``IndexError`` without context."""
+        count = entry.data.column_count()
         if count is None:
-            return None
-        missing = (cols < 0) | (cols >= count)
+            return []
+        missing = cols >= count
         if not missing.any():
-            return None
-        scenarios = _sorted_distinct(mc_scenarios[missing])
-        # Distinct and sorted: several scenarios can need the same one.
-        numbers = _sorted_distinct(cols[missing]) + 1  # 1-based, as in the files
-        series = self._series_names.get(idx)
-        group = self._scenario_groups.get(idx)
-        # A scenario without a line in its group is refused by the scenario
-        # builder, so with a group every column comes from the file.
-        source = (
-            f"set by modeler-scenariobuilder.dat, group '{group}'"
-            if group is not None and self._scenario_builder is not None
-            else "default: scenario n uses time series n+1"
+            return []
+        missing_scenarios = mc_scenarios[missing]
+        missing_cols = cols[missing]
+        group = entry.scenario_group
+        from_file = np.zeros(len(missing_scenarios), dtype=bool)
+        if group is not None and self._scenario_builder is not None:
+            from_file = self._scenario_builder.is_from_file(group, missing_scenarios)
+        sources = (
+            (from_file, f"set by modeler-scenariobuilder.dat, group '{group}'"),
+            (~from_file, "default: scenario n uses time series n+1"),
         )
-        what = (
-            f"{'scenario' if len(scenarios) == 1 else 'scenarios'} "
-            f"{_compact(scenarios, 'scenarios')}: time series "
-            f"{_compact(numbers, 'time series')} "
-            f"{'does' if len(numbers) == 1 else 'do'} not exist"
-        )
+        series = entry.series_name
         where = f"in '{series}'" if series is not None else "in its data series"
-        return (
-            f"Component '{idx.component_id}', parameter '{idx.parameter_name}', "
-            f"{what} {where}, which has {count} time series ({source})."
-        )
+        messages = []
+        for selected, source in sources:
+            if not selected.any():
+                continue
+            scenarios = np.unique(missing_scenarios[selected])
+            # Distinct and sorted: several scenarios can need the same one.
+            numbers = np.unique(missing_cols[selected]) + 1  # 1-based
+            what = (
+                f"{'scenario' if len(scenarios) == 1 else 'scenarios'} "
+                f"{compact_numbers(scenarios, 'scenarios')}: time series "
+                f"{compact_numbers(numbers, 'time series')} "
+                f"{'does' if len(numbers) == 1 else 'do'} not exist"
+            )
+            messages.append(
+                f"Component '{idx.component_id}', parameter '{idx.parameter_name}', "
+                f"{what} {where}, which has {count} time series ({source})."
+            )
+        return messages
 
     def get_value(
         self, index: ComponentParameterIndex, timestep: int, scenario: int
@@ -365,15 +394,21 @@ class DataBase:
         return result
 
 
-def _sorted_distinct(values: np.ndarray) -> np.ndarray:
-    """*values* sorted and without duplicates; scenarios usually already are,
-    and checking it is much cheaper than ``np.unique``."""
-    if len(values) < 2 or bool(np.all(values[1:] > values[:-1])):
-        return values
-    return np.unique(values)
+def check_scenario_ids(scenario_ids: Union[List[int], np.ndarray]) -> None:
+    """Raise ``ValueError`` for a negative MC scenario: numpy would read it
+    from the end of an array, and what it reads would depend on the scenario
+    builder's cache. Called where scenarios come in (``build_problem()``,
+    ``check_time_series()``), not on each read."""
+    mc = np.asarray(scenario_ids, dtype=int)
+    if len(mc) and mc.min() < 0:
+        negative = np.unique(mc[mc < 0])
+        raise ValueError(
+            f"MC scenarios start at 0, got "
+            f"{compact_numbers(negative, 'negative scenarios')}."
+        )
 
 
-def _compact(values: np.ndarray, noun: str, limit: int = 10) -> str:
+def compact_numbers(values: np.ndarray, noun: str, limit: int = 10) -> str:
     """*values* (sorted, distinct) for a message: runs of 3 or more as ranges
     (``4–999``), at most *limit* items, then ``…`` and the count of *noun*.
     Loops over the runs, not the values."""

@@ -25,7 +25,8 @@ from gems_craft.study.data import (
     ScenarioSeriesData,
     TimeScenarioSeriesData,
     TimeSeriesData,
-    _compact,
+    check_scenario_ids,
+    compact_numbers,
     dataframe_to_scenario_series,
     dataframe_to_time_series,
     load_ts_from_file,
@@ -215,10 +216,10 @@ def test_build_data_base_param_group_overrides_component_group(
 
     # p_max has param-group; cost has component-group (constant so group is irrelevant)
     idx_pmax = ComponentParameterIndex("G", "p_max")
-    assert db._scenario_groups[idx_pmax] == "param-group"
+    assert db._entries[idx_pmax].scenario_group == "param-group"
 
     idx_cost = ComponentParameterIndex("G", "cost")
-    assert db._scenario_groups[idx_cost] == "component-group"
+    assert db._entries[idx_cost].scenario_group == "component-group"
 
 
 # ---------------------------------------------------------------------------
@@ -378,8 +379,8 @@ def test_database_index_error_not_about_time_series_is_kept() -> None:
         ),
     ],
 )
-def test_compact(values: list, expected: str) -> None:
-    assert _compact(values, "scenarios") == expected
+def test_compact_numbers(values: list, expected: str) -> None:
+    assert compact_numbers(values, "scenarios") == expected
 
 
 def test_database_missing_time_series_of_many_scenarios_as_a_range() -> None:
@@ -416,6 +417,32 @@ def test_database_missing_time_series_shared_by_scenarios_is_listed_once(
     )
 
 
+@pytest.mark.parametrize(
+    "cached, scenarios",
+    [(None, [-1]), ([0, 1, 2], [-1]), (None, [-1, 0])],
+    ids=["fresh", "after-a-call", "with-a-valid-one"],
+)
+def test_check_time_series_reports_a_negative_scenario(
+    tmp_path: Path, cached: Optional[list], scenarios: list
+) -> None:
+    """The same error whatever the scenario builder has cached: a negative
+    scenario would read its cache from the end."""
+    db = _wind_database(tmp_path, "wind, 0 = 3\nwind, 1 = 2\n")
+    if cached is not None:
+        db.get_values("wind_farm", "p_max", [0], cached)
+
+    assert db.check_time_series("wind_farm", "p_max", scenarios) == [
+        "MC scenarios start at 0, got -1."
+    ]
+
+
+def test_check_scenario_ids() -> None:
+    check_scenario_ids([])
+    check_scenario_ids([0, 3])
+    with pytest.raises(ValueError, match=r"^MC scenarios start at 0, got -3, -1\.$"):
+        check_scenario_ids([2, -1, -3, -1])
+
+
 def test_database_one_missing_time_series_for_many_scenarios() -> None:
     """Every odd scenario is set to time series 9, which does not exist."""
     columns = np.array([8 if s % 2 else 0 for s in range(1000)])
@@ -434,3 +461,36 @@ def test_database_one_missing_time_series_for_many_scenarios() -> None:
         "scenarios 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, … (500 scenarios): "
         "time series 9 does not exist in 'data'"
     ) in str(error.value)
+
+
+def test_database_missing_time_series_for_a_scenario_without_line(
+    tmp_path: Path,
+) -> None:
+    """A scenario without a line in its group uses the default, and says so."""
+    db = _wind_database(tmp_path, "wind, 0 = 1\nwind, 1 = 2\n")
+
+    with pytest.raises(ValueError) as error:
+        db.get_values("wind_farm", "p_max", [0], list(range(6)))
+    assert str(error.value) == (
+        "Component 'wind_farm', parameter 'p_max', scenarios 4, 5: time series "
+        "5, 6 do not exist in 'wind_data', which has 4 time series "
+        "(default: scenario n uses time series n+1)."
+    )
+
+
+def test_database_missing_time_series_from_the_file_and_the_default(
+    tmp_path: Path,
+) -> None:
+    """One message per source, so that each says what to fix."""
+    db = _wind_database(tmp_path, "wind, 0 = 7\n")
+
+    with pytest.raises(ValueError) as error:
+        db.get_values("wind_farm", "p_max", [0], list(range(6)))
+    assert str(error.value).splitlines() == [
+        "Component 'wind_farm', parameter 'p_max', scenario 0: time series 7 "
+        "does not exist in 'wind_data', which has 4 time series "
+        "(set by modeler-scenariobuilder.dat, group 'wind').",
+        "Component 'wind_farm', parameter 'p_max', scenarios 4, 5: time series "
+        "5, 6 do not exist in 'wind_data', which has 4 time series "
+        "(default: scenario n uses time series n+1).",
+    ]

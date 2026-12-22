@@ -48,6 +48,7 @@ from gems_craft.model.constraint import Constraint
 from gems_craft.model.model import Model
 from gems_craft.model.port import PortField, PortFieldId
 from gems_craft.model.variable import Variable
+from gems_craft.study.data import check_scenario_ids
 from gems_craft.study.parsing import IntegerStrategyId
 from gems_craft.study.study import Study
 from gems_craft.study.system import Component
@@ -647,6 +648,7 @@ class _OptimizationProblemBuilder:
         oob_filter: Optional[OutOfBoundsFilter] = None,
         initial_values: Optional[Dict[Tuple[str, str], xr.DataArray]] = None,
     ) -> None:
+        check_scenario_ids(scenario_ids)
         self.name = name
         self.study = study
         self.block = block
@@ -1171,8 +1173,9 @@ def build_problem(
     block:
         The time block to optimize.
     scenario_ids:
-        List of MC scenario indices to include.  Resolution to data-series
-        column indices is handled transparently by the DataBase.
+        List of MC scenario indices to include, from 0; a negative index
+        raises ``ValueError``.  Resolution to data-series column indices is
+        handled transparently by the DataBase.
     optim_config:
         Optional parsed OptimConfig.  When provided, per-constraint
         out-of-bounds-processing rules (cyclic vs. drop) are applied.
