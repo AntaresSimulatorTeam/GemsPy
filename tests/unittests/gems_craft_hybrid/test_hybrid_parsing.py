@@ -87,6 +87,22 @@ def test_parse_yaml_hybrid_system_reads_hybrid_fields() -> None:
     assert system == _load_hybrid_system(FIXTURES / "hybrid_system.yml")
 
 
+def test_hybrid_system_duplicate_component_ids_raises() -> None:
+    """Parsing a hybrid system also runs the unique component id check."""
+    yaml_system = """\
+system:
+  components:
+    - id: generator
+      model: lib.generator
+    - id: generator
+      model: lib.demand
+"""
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        parse_yaml_hybrid_system(io.StringIO(yaml_system))
+
+
 # ---------------------------------------------------------------------------
 # HybridSystemSchema — roundtrip via write_yaml_system
 # ---------------------------------------------------------------------------
