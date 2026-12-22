@@ -64,8 +64,10 @@ models:
             type: variable-upper-bound
           - heuristic-element: min_up_duration
             id: min_up_duration
+            type: parameter
           - heuristic-element: min_down_duration
             id: min_down_duration
+            type: parameter
         outputs:
           - heuristic-element: minimum_num_units_on
             id: num_units_on
@@ -211,6 +213,11 @@ The horizon is split into windows of `block-length` timesteps, each starting
 solved **one after the other**; the state of inter-block dynamics (e.g. storage
 level) is carried over from one block to the next by pinning the leading
 timesteps of each block to the values the previous block already computed.
+The last block is cut at `last-time-step`, and it is the first block that
+reaches it: a block holding no timestep the previous blocks have not already
+solved is skipped.  So every timestep of the time scope is solved, a time scope
+of a single timestep is one block, and with `block-overlap: 0` the last
+timestep can be a block of its own.
 
 ~~~ yaml
 resolution:
@@ -324,14 +331,14 @@ The optional `models` list lets you override behaviour for specific models.
 
 ### `out-of-bounds-processing`
 
-When a constraint references a time-shifted variable (e.g. `x[t-1]`), timestep
-`t = 0` refers to a time index *before* the start of the horizon.  Two
-strategies are available:
+When a constraint reads a time step outside the block, through a time shift, a
+time index or a time sum (e.g. `x[t-1]` at `t = 0`), two strategies are
+available:
 
 | Mode | Behaviour |
 |---|---|
-| `cyclic` (default) | Wrap around: time shift are defined modulo `block-length` |
-| `drop` | Skip the constraint entirely for out-of-bounds timesteps |
+| `cyclic` (default) | Wrap around: time steps are taken modulo `block-length` |
+| `drop` | Skip the constraint where it reads a variable, parameter or port field out of the block |
 
 ~~~ yaml
 models:
@@ -342,10 +349,37 @@ models:
           mode: drop   # do not enforce at t=0 where previous state is unknown
 ~~~
 
-`drop` only applies to time indices relative to `t`. An absolute time index,
-as in `x[N]` or in a time sum bound without `t`, always wraps around the block,
-whatever the mode: in a block of 168 time steps, `sum(-1 .. 1, x)` sums the
-time steps 167, 0 and 1.
+In `drop` mode, the constraint is skipped for a component, time step and
+scenario as soon as it reads a **variable**, a **parameter** or a **port field**
+at a time step outside the block, whether through a time shift, a time index or
+a time sum, in its expression or in its `lower-bound` and `upper-bound`. Shift
+amounts, time indices and sum bounds are time-independent: they may vary per
+component and scenario only.
+In `drop` mode, nothing wraps around the block for that constraint. `drop` only
+applies to the constraints it lists: objective contributions, extra outputs and
+variable bounds always wrap around the block (time steps are taken modulo
+`block-length`).
+
+Examples, in a block of 168 time steps (`t` from 0 to 167):
+
+| Expression | Skipped |
+|---|---|
+| `x[t-1]`, `sum(t-1 .. t, x)` | at `t = 0` |
+| `p[t-1]`, `(sum_connections(p.f))[t-1]` | at `t = 0` |
+| `x[t + k]`, `x[t - lag]` | where `t + k` or `t - lag` is out of the block, per component and scenario |
+| `x[200]`, `sum(-1 .. 1, x)` | at every time step |
+| `x[d]` | at every time step, for the components and scenarios where `d` is out of the block |
+| `(x[t-1])[t+2]` | at `t = 167`: shifts add up, so it reads `x[t+1]` |
+| `(x[t-1])[0]` | at every time step: it reads `x[-1]` |
+| `sum(x[t-1])`, `expec(x[t + k])` | aggregations read every time step (or scenario): skipped as soon as one read is out of the block, so `sum(x[t-1])` is always skipped |
+
+A time sum that is empty at a time step reads nothing there.
+
+A constraint skipped for every component, time step and scenario logs a
+warning.
+
+**Limitation:** the definition of a port field (e.g. `p.f = x[t-1]`) is not
+inspected, so a read of `x[-1]` there does not skip the constraint.
 
 ### `model-decomposition`
 
@@ -424,15 +458,15 @@ variables via `models[].heuristics`:
 Each `inputs`/`outputs` entry binds a fixed `heuristic-element` name (see
 table below) to one of the model's own parameter/variable ids:
 
-| Key | Type | Default | Description |
-|---|---|---|---|
-| `heuristic-element` | str | — | Fixed name the heuristic function expects |
-| `id` | str | — | The model's own parameter or variable id |
-| `type` | str | `parameter` | How the element is read/written |
+| Key | Type | Description |
+|---|---|---|
+| `heuristic-element` | str | Fixed name the heuristic function expects |
+| `id` | str | The model's own parameter or variable id |
+| `type` | str | How the element is read/written |
 
 | `type` | Meaning |
 |---|---|
-| `parameter` (default) | Read the model's parameter value (inputs only) |
+| `parameter` | Read the model's parameter value (inputs only) |
 | `variable-solution` | Read the variable's solved value from the first solve (inputs only) |
 | `variable-lower-bound` | Read/write the variable's lower bound |
 | `variable-upper-bound` | Read/write the variable's upper bound |
@@ -453,8 +487,10 @@ models:
             type: variable-upper-bound
           - heuristic-element: min_up_duration
             id: min_up_duration
+            type: parameter
           - heuristic-element: min_down_duration
             id: min_down_duration
+            type: parameter
         outputs:
           - heuristic-element: minimum_num_units_on
             id: num_units_on

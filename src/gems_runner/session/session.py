@@ -94,17 +94,6 @@ class SimulationSession:
             ResolutionMode.PARALLEL_SUBPROBLEMS,
         ):
             raise ValueError(f"Unknown resolution mode: {mode}")
-        first = self.optim_config.time_scope.first_time_step
-        last = self.optim_config.time_scope.last_time_step
-        if mode == ResolutionMode.SEQUENTIAL_SUBPROBLEMS and first == last:
-            # Checked before anything is solved or written: the sequential
-            # loop solves no block on a single time step. Remove once the
-            # block list is built upfront.
-            raise ValueError(
-                "Sequential mode solves no time block when the time scope has a "
-                f"single time step ({first}..{last}): use frontal or "
-                "parallel-subproblems mode."
-            )
 
         if self.output_dir is None:
             # In memory: the whole table is returned, so it is built at once.
@@ -207,35 +196,44 @@ class SimulationSession:
         carry_over_length: int = cfg.effective_carry_over_length
 
         t_start = self.optim_config.time_scope.first_time_step
+        t_end = self.optim_config.time_scope.last_time_step
+        # First timestep not covered by the blocks solved so far.
+        covered_until = t_start
         block_id = 0
-        carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
+        # The last solved block and its first timestep, for the carry-over.
+        previous: Optional[Tuple[OptimizationProblem, int]] = None
 
-        while t_start < self.optim_config.time_scope.last_time_step:
-            end = min(
-                t_start + block_length,
-                self.optim_config.time_scope.last_time_step + 1,
-            )
-            timesteps = list(range(t_start, end))
-            block = TimeBlock(block_id, timesteps)
-            problem, block_dataframe = self._run_block(
-                block,
-                scenario_ids=[scenario_id],
-                initial_values=carry_over or None,
-            )
-            yield block_dataframe
-            # Written by the caller: not held during the next solve.
-            del block_dataframe
-            # Block N and block N+1 share `block_overlap` absolute
-            # timesteps: block N's local indices `block_length - overlap
-            # ...` are block N+1's local indices `0 ...`.
-            delta = block_length - block_overlap
-            t_start += delta
-            carry_over = self._extract_carry_over(
-                problem,
-                local_start=delta,
-                length=carry_over_length,
-            )
-            block_id += 1
+        while t_start <= t_end:
+            end = min(t_start + block_length, t_end + 1)
+            # A block holding no timestep not already covered is skipped: it
+            # would only re-solve them.
+            if end > covered_until:
+                carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
+                if previous is not None:
+                    # The previous block's local indices `t_start - its start
+                    # ...` are this block's local indices `0 ...`.
+                    problem, previous_start = previous
+                    carry_over = self._extract_carry_over(
+                        problem,
+                        local_start=t_start - previous_start,
+                        length=carry_over_length,
+                    )
+                    # Not held during the next solve.
+                    del problem
+                    previous = None
+                block = TimeBlock(block_id, list(range(t_start, end)))
+                problem, block_dataframe = self._run_block(
+                    block,
+                    scenario_ids=[scenario_id],
+                    initial_values=carry_over or None,
+                )
+                yield block_dataframe
+                # Written by the caller: not held during the next solve.
+                del block_dataframe
+                previous = (problem, t_start)
+                covered_until = end
+                block_id += 1
+            t_start += block_length - block_overlap
 
     def _iter_parallel(self, scenario_id: int) -> Iterator[pd.DataFrame]:
         """Solve the blocks of *scenario_id* independently of each other, and
@@ -352,9 +350,9 @@ class SimulationSession:
 
         The returned arrays keep a ``time`` dimension re-indexed to
         ``0 .. length-1`` so they align with the leading timesteps of the next
-        block's variables.  The window is clamped to the solved block's actual
-        horizon (a truncated final block can be shorter than ``block_length``),
-        so fewer than *length* values may be carried over.
+        block's variables.  Only blocks followed by another one are extracted
+        from, and these all have ``block_length`` timesteps, so the window
+        always fits in the solved block.
 
         Only variables carrying a ``time`` dimension are extracted.
         Time-independent variables (e.g. an investment capacity) are

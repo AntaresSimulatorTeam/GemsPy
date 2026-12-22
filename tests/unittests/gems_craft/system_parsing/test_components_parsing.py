@@ -2,7 +2,6 @@ import io
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 from yaml import dump, safe_load
 
 from gems_craft.expression import literal, maximum, var
@@ -14,9 +13,11 @@ from gems_craft.model.resolve_library import resolve_library
 from gems_craft.model.variable import float_variable
 from gems_craft.study import Component, PortRef, PortsConnection
 from gems_craft.study.parsing import (
+    ComponentSchema,
     SystemSchema,
     load_input_system,
     parse_yaml_system,
+    write_yaml_system,
 )
 from gems_craft.study.resolve_components import resolve_system
 from gems_craft.study.validation import check_component_models
@@ -216,6 +217,39 @@ def test_resolve_system_normalizes_list_properties_to_dict(
     }
 
 
+_SYSTEM_WITH_DUPLICATE_COMPONENT_IDS = """\
+system:
+  components:
+    - id: generator
+      model: basic.generator
+    - id: node
+      model: basic.node
+    - id: generator
+      model: basic.demand
+"""
+
+
+def test_parse_yaml_system_duplicate_component_ids_raises() -> None:
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        parse_yaml_system(io.StringIO(_SYSTEM_WITH_DUPLICATE_COMPONENT_IDS))
+
+
+def test_write_yaml_system_duplicate_component_ids_raises(tmp_path: Path) -> None:
+    system = SystemSchema(
+        components=[
+            ComponentSchema(id="generator", model="basic.generator"),
+            ComponentSchema(id="generator", model="basic.demand"),
+        ]
+    )
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        write_yaml_system(system, tmp_path / "system.yml")
+    assert not (tmp_path / "system.yml").exists()
+
+
 _SYSTEM_WITH_PROPERTIES_MISSING_KEY = """\
 system:
   components:
@@ -227,7 +261,7 @@ system:
 
 
 def test_parse_yaml_system_properties_missing_key_raises() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError):
         parse_yaml_system(io.StringIO(_SYSTEM_WITH_PROPERTIES_MISSING_KEY))
 
 
@@ -264,7 +298,7 @@ system:
 
 
 def test_parse_yaml_system_system_level_properties_rejected() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError):
         parse_yaml_system(io.StringIO(_SYSTEM_WITH_SYSTEM_LEVEL_PROPERTIES))
 
 
@@ -374,3 +408,65 @@ system:
         "technology": "nuclear",
         "company": "rhonepower",
     }
+
+
+def test_parse_yaml_system_rejects_key_outside_system() -> None:
+    system = """
+system:
+  id: s
+  components: []
+connections:
+  - component1: a
+    port1: p
+    component2: b
+    port2: p
+"""
+    with pytest.raises(
+        ValueError, match=r"connections\n\s+Extra inputs are not permitted"
+    ):
+        parse_yaml_system(io.StringIO(system))
+
+
+def test_parse_yaml_system_lists_all_keys_outside_system() -> None:
+    system = "system:\n  id: s\nconnections: []\nmodel-libraries: lib\n"
+
+    with pytest.raises(ValueError) as error:
+        parse_yaml_system(io.StringIO(system))
+    message = str(error.value)
+    assert "2 validation errors" in message
+    assert "\nconnections\n" in message
+    assert "\nmodel-libraries\n" in message
+
+
+def test_parse_yaml_system_without_system_key_raises() -> None:
+    system = "id: s\ncomponents: []\n"
+
+    with pytest.raises(ValueError, match=r"system\n\s+Field required"):
+        parse_yaml_system(io.StringIO(system))
+
+
+def test_parse_yaml_empty_system_file_raises() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Input should be a valid dictionary or instance of SystemFileSchema",
+    ):
+        parse_yaml_system(io.StringIO(""))
+
+
+@pytest.mark.parametrize("system", ["system:\n", "system: [1, 2]\n"])
+def test_parse_yaml_system_with_empty_section_raises(system: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match="Input should be a valid dictionary or instance of SystemSchema",
+    ):
+        parse_yaml_system(io.StringIO(system))
+
+
+def test_parse_yaml_system_error_names_the_file(tmp_path: Path) -> None:
+    system_file = tmp_path / "system.yml"
+    system_file.write_text("system:\n  id: s\nconnections: []\n")
+
+    with system_file.open() as f:
+        with pytest.raises(ValueError) as error:
+            parse_yaml_system(f)
+    assert f"Invalid system file {system_file}:" in str(error.value)

@@ -29,6 +29,8 @@ optimization problem in four phases:
    ``Model.add_constraints()`` call per constraint type.
 """
 
+import functools
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +44,7 @@ from gems_craft.expression.degree import is_linear
 from gems_craft.expression.expression import is_unbounded
 from gems_craft.expression.visitor import visit
 from gems_craft.model.common import ValueType
+from gems_craft.model.constraint import Constraint
 from gems_craft.model.model import Model
 from gems_craft.model.port import PortField, PortFieldId
 from gems_craft.model.variable import Variable
@@ -56,7 +59,9 @@ from gems_runner.simulation.linearize import (
     _linopy_add,
 )
 from gems_runner.simulation.time_block import TimeBlock
-from gems_runner.simulation.vectorized_builder import ShiftValidityVisitor
+from gems_runner.simulation.vectorized_builder import ShiftValidityVisitor, _and_mask
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from gems_craft.optim_config.parsing import (
@@ -124,22 +129,35 @@ class DecompositionFilter:
         return loc in self._target
 
 
-def _apply_validity_mask(expr: VectorizedExpr, mask: xr.DataArray) -> VectorizedExpr:
-    """Filter *expr* to valid (component, time) entries using *mask*.
+def _constraint_validity_mask(
+    constraint: Constraint, visitor: ShiftValidityVisitor
+) -> Optional[xr.DataArray]:
+    """Validity mask of *constraint* in drop mode: its expression and its bounds
+    must all be read in the block."""
+    masks = [
+        visit(e, visitor)
+        for e in (constraint.expression, constraint.lower_bound, constraint.upper_bound)
+    ]
+    return functools.reduce(_and_mask, masks)
 
-    When *expr* has both component and time dimensions the mask is applied
-    element-wise via ``where``.  When only the time dimension is present the
-    intersection across components is used (conservative fallback).
+
+def _apply_validity_mask(expr: VectorizedExpr, mask: xr.DataArray) -> VectorizedExpr:
+    """Mask *expr* where *mask* is False, element-wise.
+
+    The mask is broadcast against *expr*: a component or scenario dimension of
+    the mask that *expr* lacks (e.g. a time-only bound against a [component,
+    time, scenario] mask) is added, so that both sides of a constraint are
+    masked at the same component, time step and scenario. The time dimension
+    is not added.
     """
     if not hasattr(expr, "dims"):
         return expr
-    dims = expr.dims  # type: ignore[union-attr]
-    if "component" in dims and "time" in dims:
-        return expr.where(mask)  # type: ignore[union-attr,return-value]
-    if "time" in dims:
-        valid_times: List[int] = mask.all("component").values.nonzero()[0].tolist()
-        return expr.isel(time=valid_times)  # type: ignore[union-attr,return-value]
-    return expr
+    # A time-independent side (e.g. a constant bound) is left as is: the
+    # time-dependent side of the constraint carries the mask.
+    if "time" in mask.dims and "time" not in expr.dims:  # type: ignore[union-attr]
+        return expr
+    # A time-independent constraint (e.g. x[200] <= 5) is masked as a whole.
+    return expr.where(mask)  # type: ignore[union-attr,return-value]
 
 
 class OutOfBoundsFilter:
@@ -181,7 +199,7 @@ def build_port_arrays(
     - If *model* defines the field (master): evaluate the definition with
       ``make_builder(model.id, model)``.
     - Otherwise (slave): sum contributions from connected master components
-      via incidence matrices.
+      (see :func:`_build_slave_port_array`).
 
     Parameters
     ----------
@@ -196,7 +214,6 @@ def build_port_arrays(
         Called with an empty port_arrays context for master-field evaluation.
     """
     comp_ids = [c.id for c in components]
-    n = len(components)
     port_arrays: Dict[PortFieldId, Any] = {}
 
     for port_name, model_port in model.ports.items():
@@ -224,7 +241,6 @@ def build_port_arrays(
             else:
                 port_arrays[pf_id] = _build_slave_port_array(
                     comp_ids,
-                    n,
                     port_name,
                     field_name,
                     study,
@@ -234,9 +250,72 @@ def build_port_arrays(
     return port_arrays
 
 
+def _sparse_gather(
+    expr_master: Any,
+    conn_list: List[Tuple[int, Component]],
+    comp_ids: List[str],
+) -> Any:
+    """Return ``out[i] = sum of expr_master[j]`` over the connections (i, j).
+
+    Equivalent to a dense ``(A * expr_master).sum("component_master")`` but
+    gathers only as many ranks as the max number of masters per slave,
+    instead of one per master component, in a single vectorized ``isel``.
+    Masters are located by id in *expr_master*'s ``component_master`` index.
+    """
+    master_index = {
+        cid: j for j, cid in enumerate(expr_master.indexes["component_master"])
+    }
+    by_slave: Dict[int, List[int]] = defaultdict(list)
+    for i, master_comp in conn_list:
+        by_slave[i].append(master_index[master_comp.id])
+
+    # idx[slave, rank] -> master position, -1 padding.
+    idx = np.full(
+        (len(comp_ids), max(len(js) for js in by_slave.values())), -1, dtype=np.int64
+    )
+    for i, js in by_slave.items():
+        idx[i, : len(js)] = js
+    dims = ("component", "_rank")
+    valid = xr.DataArray(idx >= 0, dims=dims)
+    indexer = xr.DataArray(np.maximum(idx, 0), dims=dims)
+
+    if isinstance(expr_master, xr.DataArray):
+        picked = expr_master.isel(component_master=indexer).drop_vars(
+            "component_master", errors="ignore"
+        )
+        return picked.where(valid, 0.0).sum("_rank").assign_coords(component=comp_ids)
+
+    if isinstance(expr_master, linopy.Variable):
+        expr_master = 1 * expr_master
+    data = expr_master.data.isel(component_master=indexer).drop_vars(
+        "component_master", errors="ignore"
+    )
+    merged = xr.Dataset(
+        {
+            "vars": _merge_rank_into_term(data.vars.where(valid, -1)),
+            "coeffs": _merge_rank_into_term(data.coeffs.where(valid, 0.0)),
+            "const": data.const.where(valid, 0.0).sum("_rank"),
+        }
+    ).assign_coords(component=comp_ids)
+    return linopy.LinearExpression(merged, expr_master.model)
+
+
+def _merge_rank_into_term(da: xr.DataArray) -> xr.DataArray:
+    """Flatten the ``(_rank, _term)`` dims of *da* into a single ``_term`` dim."""
+    da = da.transpose(..., "_rank", "_term")
+    return xr.DataArray(
+        da.values.reshape(*da.shape[:-2], -1),
+        dims=da.dims[:-2] + ("_term",),
+        coords={
+            k: v
+            for k, v in da.coords.items()
+            if "_rank" not in v.dims and "_term" not in v.dims
+        },
+    )
+
+
 def _build_slave_port_array(
     comp_ids: List[str],
-    n_components: int,
     port_name: str,
     field_name: str,
     study: Study,
@@ -244,9 +323,9 @@ def _build_slave_port_array(
 ) -> Any:
     """Build a slave port array by summing contributions from connected masters.
 
-    Groups connections by (master_model.id, master_port_field_id), builds an
-    incidence matrix A[i, j] for each group, and accumulates
-    ``sum_j A[i,j] * expr_master[j]`` into the result.
+    Groups connections by (master_model.id, master_port_field_id) and
+    accumulates ``sum_j A[i,j] * expr_master[j]`` into the result, using a
+    sparse gather (see :func:`_sparse_gather`) rather than a dense matrix A.
     """
     per_master: Dict[Tuple[str, PortFieldId], List[Tuple[int, Component]]] = (
         defaultdict(list)
@@ -272,23 +351,12 @@ def _build_slave_port_array(
     if not per_master:
         return xr.DataArray(0.0)
 
-    total: Optional[Any] = None
+    linopy_terms: List[Any] = []
+    constant: Optional[xr.DataArray] = None
 
     for (master_mk, master_pf_id), conn_list in per_master.items():
         master_comps = study.model_components[master_mk]
         master_comp_ids = [c.id for c in master_comps]
-        n_prime = len(master_comps)
-
-        A_data = np.zeros((n_components, n_prime))
-        for i, master_comp in conn_list:
-            j = master_comp_ids.index(master_comp.id)
-            A_data[i, j] += 1.0
-
-        A = xr.DataArray(
-            A_data,
-            dims=["component", "component_master"],
-            coords={"component": comp_ids, "component_master": master_comp_ids},
-        )
 
         master_model = study.models[master_mk]
         defn = master_model.port_fields_definitions[master_pf_id].definition
@@ -307,11 +375,22 @@ def _build_slave_port_array(
                 raise
             continue
 
+        if "component" not in expr_master.dims:  # type: ignore[union-attr]
+            # A constant definition (e.g. ``0``) has no component dimension:
+            # broadcast it so that each connection contributes it once.
+            expr_master = expr_master.expand_dims(component=master_comp_ids)  # type: ignore[union-attr]
         expr_master_r = expr_master.rename({"component": "component_master"})  # type: ignore[union-attr]
-        contribution = (A * expr_master_r).sum("component_master")  # type: ignore[operator]
+        contribution = _sparse_gather(expr_master_r, conn_list, comp_ids)
 
-        total = contribution if total is None else _linopy_add(total, contribution)
+        if isinstance(contribution, xr.DataArray):
+            constant = contribution if constant is None else constant + contribution
+        else:
+            linopy_terms.append(contribution)
 
+    # Single merge along _term: pairwise `+` would recopy the accumulator each time.
+    total: Optional[Any] = linopy.merge(linopy_terms) if linopy_terms else None
+    if constant is not None:
+        total = constant if total is None else _linopy_add(total, constant)
     return total if total is not None else xr.DataArray(0.0)
 
 
@@ -381,7 +460,7 @@ class OptimizationProblem:
 
     # Solvers whose linopy backend implements the direct (in-memory) API.
     # All others fall back to file-based LP/MPS exchange.
-    _DIRECT_API_SOLVERS = {"highs", "gurobi"}
+    _DIRECT_API_SOLVERS = {"highs", "gurobi", "xpress"}
 
     # Native option switching each solver's console output on or off. linopy
     # has no generic logging switch: options are forwarded to the solver as is.
@@ -626,9 +705,9 @@ class _OptimizationProblemBuilder:
             linopy_var = self.linopy_vars.get((mk, var_name))
             if linopy_var is None or "time" not in linopy_var.dims:
                 continue
-            # Pin the first len(init_val.time) timesteps, clamped to this
-            # block's horizon (a truncated final block can be shorter than the
-            # carried window).
+            # Pin the first len(init_val.time) timesteps. A block that receives
+            # a carry-over is longer than the overlap, so the window always
+            # fits: the `min` is only a safeguard.
             pin_length = min(init_val.sizes["time"], self.block_length)
             safe = f"{mk}__{var_name}".replace("-", "_")
             self.linopy_model.add_constraints(
@@ -951,8 +1030,8 @@ class _OptimizationProblemBuilder:
 
                     mode = self._oob_filter.get_mode(model.id, constraint.name)
                     if mode == OutOfBoundsMode.DROP:
-                        validity_mask = visit(
-                            constraint.expression,
+                        validity_mask = _constraint_validity_mask(
+                            constraint,
                             ShiftValidityVisitor(
                                 model_id=model.id,
                                 param_arrays=self.param_arrays,
@@ -968,6 +1047,15 @@ class _OptimizationProblemBuilder:
                     continue
 
                 if validity_mask is not None:
+                    if not bool(validity_mask.any()):
+                        logger.warning(
+                            "Constraint '%s' of model '%s' is dropped for every "
+                            "component, time step and scenario: out-of-bounds "
+                            "processing is 'drop' and each of them reads outside "
+                            "the block.",
+                            constraint.name,
+                            model.id,
+                        )
                     lhs = _apply_validity_mask(lhs, validity_mask)
 
                 # Sanitize constraint name for LP format (spaces → underscores)

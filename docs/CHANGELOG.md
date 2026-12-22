@@ -5,13 +5,43 @@ All notable changes to GemsPy are documented here.
 ## [Unreleased]
 
 ### Added
+- **Taxonomy display priority** - taxonomy parameters and properties accept an
+  optional `display-priority`: `high` or `normal` (default), a UI-only hint on
+  which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
+  (`DisplayPriority` enum).
 - `ScenarioBuilder.is_from_file()` and `scenarios_without_line()`: which
   scenarios have a line in a group, and which use the default.
 
 ### Changed
-- `ComponentView` and `OutputView` are renamed `ComponentResults` and
-  `OutputResults`, so that they are not confused with GEMS views. The calls
-  `component(...).output(...)`, `value()` and `data` are unchanged.
+- Xpress now receives the problem in memory through linopy's direct API, like
+  HiGHS and Gurobi, instead of through an LP file.
+- **Breaking** - time shifts, time indices and time sum bounds only accept
+  numbers, parameters, `+ - * / ^`, parentheses and the functions `floor`,
+  `ceil`, `round`, `abs`, `max`, `min`, `expec`, with the usual precedence and
+  no extra parentheses: `x[t-2^2]` is `x[t-4]`, and `x[t - ceil(d / 2)]` no
+  longer needs to be written `x[t - (ceil(d / 2))]`. Variables, port fields,
+  sums and comparisons are rejected when the library is parsed. A unary minus
+  must start the expression or a parenthesis: write `x[a * (-1)]`, not
+  `x[a * -1]`, and `x[t - 4 * 2^(-1)]`, not `x[t - 4 * 2^-1]`. Their
+  parameters must be declared `time-dependent: false`: `x[t - d]` or `x[d]`
+  with `d` varying in time is rejected when the model is created.
+- **Breaking** - a time shift, a time index or a time sum with bounds applies
+  only to an expression that depends on time: `y[t]`, `y[t-1]`, `y[0]` or
+  `sum(t-1 .. t, y)` with `y` time-independent is rejected when the model is
+  created. `sum(y)` still accepts it.
+- **Breaking** - a port field outside `sum_connections` (e.g. `p.f <= 0`) is a
+  syntax error.
+- **Breaking** - **`drop` out-of-bounds mode** skips a constraint where it
+  reads a variable, a parameter or a port field outside the block, in its
+  expression or its bounds, including through a time index or a time sum bound
+  (e.g. `x[200]`, `x[d]`, `sum(-1 .. 1, x)`), instead of wrapping around the
+  block. Aggregations (`sum(x[t-1])`, `expec(...)`) are skipped as soon as one
+  read is out of the block. The definition of a port field is not inspected. A
+  constraint skipped for every component, time step and scenario logs a
+  warning.
+- **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
+  pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
+  Code catching `ValidationError` from it must catch `ValueError` instead.
 - **Scenario builder: scenarios without a line use the default** (scenario
   `n` uses time series `n + 1`), in a gap and after a group's last line,
   instead of raising a `ValueError`. Only the lines that differ from the
@@ -20,13 +50,90 @@ All notable changes to GemsPy are documented here.
 - A `scenario-group` that is not in `modeler-scenariobuilder.dat` is reported
   by `validate_optim_config(..., database=...)`, before any problem is built.
 
-### Deprecated
-- `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
-
 ### Removed
 - **Breaking** - `ScenarioBuilder.validate_mc_scenarios()`: a scenario without
   a line uses the default, so there is nothing to report. Use
   `scenarios_without_line()` to list the scenarios that use the default.
+
+### Fixed
+- `x[d]` with `d` varying per component or per scenario read `x` at the
+  first value of `d` only.
+- In `drop` mode, a time shift or index of a shifted expression (e.g.
+  `(x[t-1])[0]`) skipped the constraint at the wrong time steps.
+- In `drop` mode, a bound without a component dimension was masked differently
+  from the other side of the constraint.
+- A non-integer time sum bound given by a parameter was truncated. It now
+  raises an error.
+- **Sequential mode blocks** (#345) - the `sequential-subproblems` loop decided
+  from each block's start whether to go on, which caused three bugs. Studies
+  outside these three cases give the same results.
+  - **The last timestep is solved.** With `block-overlap: 0` and
+    `last-time-step - first-time-step` a multiple of `block-length`, the last
+    timestep was missing from the output, with no error. It is now solved in a
+    block of its own; the other blocks are unchanged.
+  - **A time scope of a single timestep runs** in sequential mode, as one
+    block, instead of raising `ValueError`.
+  - **No block lies inside the previous one.** With `block-overlap > 0`,
+    blocks starting after the first block that reaches `last-time-step` were
+    solved too, though they only re-solved its timesteps (e.g. `[9..11]` after
+    `[6..11]` for `0..11`, `block-length: 6`, `block-overlap: 3`; over a full
+    year `0..8759`, one extra block for `48`/`12`, `48`/`24` or `24`/`12`).
+    They are no longer solved, so their rows, including their
+    `objective-value`, disappear from the output; the values of the other
+    blocks do not change. Tooling that reads the latest block for each
+    timestep now reads the previous block's values, identical for
+    time-dependent variables when the whole overlap is pinned
+    (`carry-over-length` omitted or equal to `block-overlap`).
+- **Unknown root keys rejected** - `parse_yaml_system` and `parse_yaml_library`
+  now reject a key placed at the root of the file instead of under `system:` or
+  `library:` (e.g. `connections` or `area-connections` at the wrong indentation
+  level); such a key was silently ignored, so a study could run with its
+  components disconnected. A file without the `system:` or `library:` key now
+  raises a `ValueError` instead of a `KeyError`. Errors name the file that was
+  read and give locations from the root of the file (e.g.
+  `system.components.0.bogus`).
+- `modeler-scenariobuilder.dat` refuses a negative MC scenario. It used to
+  overwrite the line of the group's last scenario.
+- `modeler-scenariobuilder.dat` refuses an MC scenario set twice in the same
+  group. The last line used to win silently.
+- `build_problem()`, `build_decomposed_problems()` and
+  `DataBase.check_time_series()` refuse a negative MC scenario. Numpy read it
+  from the end of an array.
+
+## [0.4.0] - 2026-11-20
+
+The expression language gains the power operator `^`. Simulation table views
+are renamed so they are not confused with GEMS views, and heuristic
+inputs/outputs must set `type` explicitly. This release contains breaking
+changes, marked **Breaking** below.
+
+### Added
+- **Power operator `^`** - `p^2`, `2^p`, `p^(1 + q)` in any expression of a
+  model library; `^` was a parse error before. It binds tighter than `*`, `/`
+  and unary minus (`-2^2` is `-(2^2) = -4`), and is right-associative (`2^3^2`
+  is `2^(3^2)`). Inside a time shift, a power is written in parentheses
+  (`x[t-(2^2)]` is `x[t-4]`). In constraints, bounds and objectives, its
+  operands can only be parameters and literals: any power of a variable is
+  rejected as non-linear, even `x^1` and `x^0`. In extra outputs, variables
+  are allowed. `^` never raises on values: a negative base with a fractional
+  exponent gives `nan`, zero with a negative exponent or an overflow gives
+  `inf`, cell by cell. In the Python API, `param("p") ** 2` builds the new `PowerNode`.
+
+### Changed
+- `ComponentView` and `OutputView` are renamed `ComponentResults` and
+  `OutputResults`, so that they are not confused with GEMS views. The calls
+  `component(...).output(...)`, `value()` and `data` are unchanged.
+- **Breaking** - In optim-config `heuristics`, every `inputs`/`outputs` entry
+  must now set `type`; it no longer defaults to `parameter`.
+- **Breaking** - `ExpressionVisitor.power` is abstract: a custom visitor must
+  implement it to be instantiated.
+- Faster problem build on large systems: a port field summed from connected
+  components no longer builds a dense (components x connected components)
+  matrix. YAML files (systems, libraries, taxonomy, optim-config) are read
+  with libyaml when it is available.
+
+### Deprecated
+- `ComponentView` and `OutputView`: use `ComponentResults` and `OutputResults`.
 
 ### Fixed
 - A scenario that needs a time series the data-series file does not have
@@ -36,13 +143,9 @@ All notable changes to GemsPy are documented here.
   problem, through `validate_optim_config(..., database=...)`.
 - `modeler-scenariobuilder.dat` refuses a time series number below 1. `0` used
   to read the last column of the file.
-- `modeler-scenariobuilder.dat` refuses a negative MC scenario. It used to
-  overwrite the line of the group's last scenario.
-- `modeler-scenariobuilder.dat` refuses an MC scenario set twice in the same
-  group. The last line used to win silently.
-- `build_problem()`, `build_decomposed_problems()` and
-  `DataBase.check_time_series()` refuse a negative MC scenario. Numpy read it
-  from the end of an array.
+- A port field defined by a constant expression (e.g. `definition: 0`) no
+  longer makes `build_problem` fail when its component is connected; the
+  constant is contributed once per connection.
 
 ## [0.3.0] - 2026-10-29
 
