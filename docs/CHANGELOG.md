@@ -38,6 +38,8 @@ All notable changes to GemsPy are documented here.
   to read the last column of the file.
 - `modeler-scenariobuilder.dat` refuses a negative MC scenario. It used to
   overwrite the line of the group's last scenario.
+- `modeler-scenariobuilder.dat` refuses an MC scenario set twice in the same
+  group. The last line used to win silently.
 - `build_problem()`, `build_decomposed_problems()` and
   `DataBase.check_time_series()` refuse a negative MC scenario. Numpy read it
   from the end of an array.

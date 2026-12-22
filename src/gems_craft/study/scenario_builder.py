@@ -122,8 +122,9 @@ class ScenarioBuilder:
             group_name, mc_scenario = time_serie_number
 
         ``time_serie_number`` is 1-based; it is stored internally as a
-        0-based column index. Raises ``ValueError`` for a number below 1 or a
-        negative MC scenario. Scenarios without a line are allowed.
+        0-based column index. Raises ``ValueError`` for a number below 1, a
+        negative MC scenario, or an MC scenario set twice in a group.
+        Scenarios without a line are allowed.
         """
         raw: Dict[str, Dict[int, int]] = {}
         with path.open() as f:
@@ -148,7 +149,13 @@ class ScenarioBuilder:
                         f"time series numbers start at 1, got {time_serie_number} "
                         f"(line '{line}' of {path})."
                     )
-                raw.setdefault(group, {})[mc_scenario] = time_serie_number - 1
+                mapping = raw.setdefault(group, {})
+                if mc_scenario in mapping:
+                    raise ValueError(
+                        f"Scenario group '{group}', MC scenario {mc_scenario}: "
+                        f"set twice (line '{line}' of {path})."
+                    )
+                mapping[mc_scenario] = time_serie_number - 1
 
         group_arrays: Dict[str, np.ndarray] = {}
         for group, mapping in raw.items():

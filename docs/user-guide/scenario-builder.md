@@ -87,7 +87,7 @@ Scenario group 'wind': scenarios 0, 1, 3 have no line in modeler-scenariobuilder
 
     MC scenarios start at 0 and time series numbers at 1: a negative scenario
     or a time series number below 1 raises a `ValueError` when the file is
-    loaded.
+    loaded, as does a scenario set twice in the same group.
 
 ---
 

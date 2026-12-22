@@ -145,6 +145,23 @@ def test_load_refuses_a_negative_scenario(tmp_path: Path) -> None:
         _load(tmp_path, "wind, 0 = 1\nwind, 1 = 2\nwind, -1 = 4\n")
 
 
+@pytest.mark.parametrize("second", ["wind, 1 = 3", "wind, 1 = 2"])
+def test_load_refuses_a_scenario_set_twice(tmp_path: Path, second: str) -> None:
+    """Even with the same time series: the last line used to win silently."""
+    with pytest.raises(ValueError) as error:
+        _load(tmp_path, f"wind, 0 = 1\nwind, 1 = 2\nload, 1 = 4\n{second}\n")
+    assert str(error.value).startswith(
+        f"Scenario group 'wind', MC scenario 1: set twice (line '{second}' of "
+    )
+
+
+def test_load_accepts_a_scenario_in_several_groups(tmp_path: Path) -> None:
+    sb = _load(tmp_path, "wind, 1 = 3\nload, 1 = 4\n")
+
+    assert sb.resolve_vectorized("wind", np.array([1])).tolist() == [2]
+    assert sb.resolve_vectorized("load", np.array([1])).tolist() == [3]
+
+
 def test_cache_covers_only_the_scenarios_asked_for(tmp_path: Path) -> None:
     """A line with a very large scenario (a typo) does not grow the cache."""
     sb = _load(tmp_path, "wind, 1 = 3\nwind, 10000000 = 1\n")
