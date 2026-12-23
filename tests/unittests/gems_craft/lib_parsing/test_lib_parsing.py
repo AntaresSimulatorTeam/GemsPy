@@ -828,3 +828,57 @@ def test_parse_yaml_library_error_names_the_file(tmp_path: Path) -> None:
         with pytest.raises(ValueError) as error:
             parse_yaml_library(f)
     assert f"Invalid library file {library_file}:" in str(error.value)
+
+
+def test_parse_yaml_library_preserves_string_scalars_and_resolves_bounds() -> None:
+    yaml_content = """\
+library:
+  id: no
+  dependencies: [001, yes]
+  version: 001
+  models:
+    - id: 001
+      parameters:
+        - id: no
+          time-dependent: false
+          scenario-dependent: false
+      variables:
+        - id: yes
+          lower-bound: 001
+          upper-bound: no
+          time-dependent: no
+"""
+    library = parse_yaml_library(io.StringIO(yaml_content))
+    assert library.id == "no"
+    assert library.dependencies == ["001", "yes"]
+    assert library.version == "001"
+    assert library.models[0].id == "001"
+    assert library.models[0].parameters[0].id == "no"
+    assert library.models[0].variables[0].id == "yes"
+    assert library.models[0].variables[0].lower_bound == "001"
+    assert library.models[0].variables[0].upper_bound == "no"
+    assert library.models[0].variables[0].time_dependent is False
+
+    # Clear dependencies so resolve_library can resolve this library standalone.
+    library.dependencies = []
+    resolved = resolve_library([library])
+    variable = resolved["no"].models["no.001"].variables["yes"]
+    assert expressions_equal_if_present(variable.lower_bound, literal(1.0))
+    assert expressions_equal_if_present(variable.upper_bound, param("no"))
+
+
+def test_parse_yaml_library_undeclared_string_bound_fails_resolution() -> None:
+    library = parse_yaml_library(io.StringIO("""\
+library:
+  id: test
+  models:
+    - id: m
+      variables:
+        - id: x
+          lower-bound: no
+"""))
+    assert library.models[0].variables[0].lower_bound == "no"
+    with pytest.raises(
+        ParsingException, match="no is not a valid variable or parameter"
+    ):
+        resolve_library([library])

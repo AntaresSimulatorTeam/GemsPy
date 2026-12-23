@@ -29,3 +29,25 @@ def test_first_time_step_greater_than_last_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Invalid optim-config") as raised:
         load_optim_config(config_path)
     assert "'first-time-step' (2) must be <= 'last-time-step' (1)" in str(raised.value)
+
+
+def test_load_optim_config_preserves_string_scalars(tmp_path: Path) -> None:
+    config_path = tmp_path / "optim-config.yml"
+    config_path.write_text("""\
+solver-options:
+  name: no
+  logs: no
+models:
+  - id: 001
+    model-decomposition:
+      variables:
+        - id: no
+          location: master
+""")
+    config = load_optim_config(config_path)
+    assert config is not None
+    assert config.solver_options.name == "no"
+    assert config.solver_options.logs is False
+    assert config.models[0].id == "001"
+    assert config.models[0].model_decomposition is not None
+    assert config.models[0].model_decomposition.variables[0].id == "no"

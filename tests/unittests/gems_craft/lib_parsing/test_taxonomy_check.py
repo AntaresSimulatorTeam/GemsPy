@@ -237,6 +237,33 @@ def test_load_taxonomy_missing_root_key_raises(tmp_path: Path) -> None:
         load_taxonomy(bad_file)
 
 
+@pytest.mark.parametrize("text", ["", "null", "[]", "scalar"])
+def test_load_taxonomy_invalid_document_root_raises(tmp_path: Path, text: str) -> None:
+    bad_file = tmp_path / "bad.yml"
+    bad_file.write_text(text)
+    with pytest.raises(ValidationError):
+        load_taxonomy(bad_file)
+
+
+def test_load_taxonomy_preserves_string_scalars(tmp_path: Path) -> None:
+    taxonomy_file = tmp_path / "taxonomy.yml"
+    taxonomy_file.write_text("""\
+taxonomy:
+  id: no
+  description: 001
+  categories:
+    - id: yes
+      parent-category: no
+      properties: [{id: 001}]
+""")
+    taxonomy = load_taxonomy(taxonomy_file)
+    assert taxonomy.id == "no"
+    assert taxonomy.description == "001"
+    assert taxonomy.categories[0].id == "yes"
+    assert taxonomy.categories[0].parent_category == "no"
+    assert taxonomy.categories[0].properties[0].id == "001"
+
+
 def test_load_and_check_roundtrip(tmp_path: Path) -> None:
     taxonomy_file = tmp_path / "taxonomy.yml"
     taxonomy_file.write_text("""

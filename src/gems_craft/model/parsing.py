@@ -17,7 +17,8 @@ from typing import List, Optional
 from pydantic import ConfigDict, Field, ValidationError
 from yaml import safe_dump
 
-from gems_craft.utils import ModifiedBaseModel, load_yaml
+from gems_craft.utils import ModifiedBaseModel
+from gems_craft.yaml_loader import load_schema_yaml
 
 
 class ParameterSchema(ModifiedBaseModel):
@@ -139,7 +140,9 @@ class LibraryFileSchema(ModifiedBaseModel):
 
 def parse_yaml_library(input: typing.TextIO) -> LibrarySchema:
     try:
-        return LibraryFileSchema.model_validate(load_yaml(input)).library
+        return LibraryFileSchema.model_validate(
+            load_schema_yaml(input, LibraryFileSchema)
+        ).library
     except ValidationError as e:
         name = getattr(input, "name", "<string>")
         raise ValueError(f"Invalid library file {name}: {e}") from e
