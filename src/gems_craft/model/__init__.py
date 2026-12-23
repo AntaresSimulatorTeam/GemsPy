@@ -1,4 +1,4 @@
-# Copyright (c) 2024, RTE (https://www.rte-france.com)
+# Copyright (c) 2026, RTE (https://www.rte-france.com)
 #
 # See AUTHORS.txt
 #
@@ -10,9 +10,64 @@
 #
 # This file is part of the Antares project.
 
-from .common import ValueType
-from .constraint import Constraint
-from .model import Model, ModelPort, model
-from .parameter import Parameter, float_parameter, int_parameter
-from .port import PortField, PortFieldDefinition, PortFieldId, PortType
-from .variable import Variable, float_variable, int_variable
+"""Deprecated: use :mod:`gems_craft.library`.
+
+Every module of the former ``gems_craft.model`` package is still importable
+under its old name and is the same module as its new one. Removed in a later
+major release.
+"""
+
+import importlib
+import warnings
+
+# The submodules the former package loaded, so that they are attributes of the
+# package after `import gems_craft.model`, as before. Loaded before the function
+# ``model`` is bound below: loading a submodule sets the package attribute of
+# the same name, so loading ``model`` later would replace the function by the
+# module.
+for _submodule in ("common", "constraint", "model", "parameter", "port", "variable"):
+    importlib.import_module(f"gems_craft.model.{_submodule}")
+del _submodule
+
+from gems_craft.library import (  # noqa: E402
+    Constraint,
+    Model,
+    ModelPort,
+    Parameter,
+    PortField,
+    PortFieldDefinition,
+    PortFieldId,
+    PortType,
+    ValueType,
+    Variable,
+    float_parameter,
+    float_variable,
+    int_parameter,
+    int_variable,
+    model,
+)
+
+__all__ = [
+    "Constraint",
+    "Model",
+    "ModelPort",
+    "Parameter",
+    "PortField",
+    "PortFieldDefinition",
+    "PortFieldId",
+    "PortType",
+    "ValueType",
+    "Variable",
+    "float_parameter",
+    "float_variable",
+    "int_parameter",
+    "int_variable",
+    "model",
+]
+
+warnings.warn(
+    "gems_craft.model is deprecated, use gems_craft.library "
+    "(gems_craft.library.schema for parsing, taxonomy and validation)",
+    DeprecationWarning,
+    stacklevel=2,
+)

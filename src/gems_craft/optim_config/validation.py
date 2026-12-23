@@ -36,9 +36,9 @@ from gems_craft.study.parsing import IntegerStrategyId
 from gems_craft.study.system import Component
 
 if TYPE_CHECKING:
-    from gems_craft.model.model import Model
-    from gems_craft.model.parameter import Parameter
-    from gems_craft.model.variable import Variable
+    from gems_craft.library.model import Model
+    from gems_craft.library.parameter import Parameter
+    from gems_craft.library.variable import Variable
     from gems_craft.study.data import DataBase
     from gems_craft.study.scenario_builder import ScenarioBuilder
     from gems_craft.study.system import System
@@ -281,7 +281,7 @@ def _check_no_integer_variables_in_subproblems(
     errors: List[str],
 ) -> None:
     """Check that no integer or binary variable is assigned to Benders subproblems."""
-    from gems_craft.model.common import ValueType
+    from gems_craft.library.common import ValueType
 
     subproblem_locs = {
         ElementLocation.SUBPROBLEMS,

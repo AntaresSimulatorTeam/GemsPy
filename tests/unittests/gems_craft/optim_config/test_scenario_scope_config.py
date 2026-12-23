@@ -277,8 +277,8 @@ def _wind_system_and_database() -> tuple:
     import pandas as pd
 
     from gems_craft.expression.indexing_structure import IndexingStructure
-    from gems_craft.model.model import model
-    from gems_craft.model.parameter import float_parameter
+    from gems_craft.library.model import model
+    from gems_craft.library.parameter import float_parameter
     from gems_craft.study.data import (
         DataBase,
         TimeScenarioSeriesData,

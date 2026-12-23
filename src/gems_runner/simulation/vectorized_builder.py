@@ -77,7 +77,7 @@ from gems_craft.expression.visitor import (
     ExpressionVisitor,
     visit,
 )
-from gems_craft.model.port import PortFieldId
+from gems_craft.library.port import PortFieldId
 from gems_runner.expression.evaluate import EvaluationContext, EvaluationVisitor
 from gems_runner.expression.power import real_power
 

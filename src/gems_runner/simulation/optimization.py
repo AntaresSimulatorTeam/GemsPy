@@ -43,11 +43,11 @@ import xarray as xr
 from gems_craft.expression.degree import is_linear
 from gems_craft.expression.expression import is_unbounded
 from gems_craft.expression.visitor import visit
-from gems_craft.model.common import ValueType
-from gems_craft.model.constraint import Constraint
-from gems_craft.model.model import Model
-from gems_craft.model.port import PortField, PortFieldId
-from gems_craft.model.variable import Variable
+from gems_craft.library.common import ValueType
+from gems_craft.library.constraint import Constraint
+from gems_craft.library.model import Model
+from gems_craft.library.port import PortField, PortFieldId
+from gems_craft.library.variable import Variable
 from gems_craft.study.parsing import IntegerStrategyId
 from gems_craft.study.study import Study
 from gems_craft.study.system import Component
@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 LinopyModel = linopy.Model
-"""Alias for :class:`linopy.Model`, distinguishing it from :class:`gems_craft.model.Model`."""
+"""Alias for :class:`linopy.Model`, distinguishing it from :class:`gems_craft.library.Model`."""
 
 # ---------------------------------------------------------------------------
 # Decomposition filter

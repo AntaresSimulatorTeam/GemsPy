@@ -40,8 +40,8 @@ from typing import Any, Dict, List, Optional, Union, cast
 import pandas as pd
 import pytest
 
-from gems_craft.model.parsing import LibrarySchema, parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import LibrarySchema, parse_yaml_library
 from gems_craft.optim_config.parsing import (
     OptimConfig,
     TimeScopeConfig,

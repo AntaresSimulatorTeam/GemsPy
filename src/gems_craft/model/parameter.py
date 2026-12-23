@@ -1,4 +1,4 @@
-# Copyright (c) 2024, RTE (https://www.rte-france.com)
+# Copyright (c) 2026, RTE (https://www.rte-france.com)
 #
 # See AUTHORS.txt
 #
@@ -10,38 +10,13 @@
 #
 # This file is part of the Antares project.
 
-from dataclasses import dataclass, replace
-from typing import Any
+"""Deprecated: use :mod:`gems_craft.library.parameter`."""
 
-from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model.common import ValueType
+import importlib
+import sys
 
+from gems_craft.library.parameter import *  # noqa: F401,F403
 
-@dataclass(frozen=True)
-class Parameter:
-    """
-    A parameter of the model: a parameter is mainly defined by a name and expected type.
-    When the model is instantiated as a component, a value must be provided for
-    parameters, either as constant values or timeseries-based values.
-    """
-
-    name: str
-    type: ValueType
-    structure: IndexingStructure
-
-    def replicate(self, /, **changes: Any) -> "Parameter":
-        return replace(self, **changes)
-
-
-def int_parameter(
-    name: str,
-    structure: IndexingStructure = IndexingStructure(True, True),
-) -> Parameter:
-    return Parameter(name, ValueType.INTEGER, structure)
-
-
-def float_parameter(
-    name: str,
-    structure: IndexingStructure = IndexingStructure(True, True),
-) -> Parameter:
-    return Parameter(name, ValueType.CONTINUOUS, structure)
+# The old name is the same module object as the new one, private names
+# included.
+sys.modules[__name__] = importlib.import_module("gems_craft.library.parameter")

@@ -19,7 +19,7 @@ body:
         - Optimization problem construction (simulation/)
         - Study loading / model resolution (study/)
         - Decomposition / optim-config (optim_config/)
-        - Library resolution (model/)
+        - Library resolution (library/)
         - Other (specify in description)
     validations:
       required: true

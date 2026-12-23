@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from gems_craft.model.parsing import LibrarySchema, parse_yaml_library
-from gems_craft.model.resolve_library import Library, resolve_library
+from gems_craft.library.resolve_library import Library, resolve_library
+from gems_craft.library.schema.parsing import LibrarySchema, parse_yaml_library
 from gems_craft.study.parsing import SystemSchema, parse_yaml_system
 
 

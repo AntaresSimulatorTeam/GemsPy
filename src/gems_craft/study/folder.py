@@ -11,11 +11,11 @@ A study is defined by a directory containing:
 
 from pathlib import Path
 
-from gems_craft.model.model import Model
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
-from gems_craft.model.taxonomy import load_taxonomy
-from gems_craft.model.validation import validate_libraries_against_taxonomy
+from gems_craft.library.model import Model
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
+from gems_craft.library.schema.taxonomy import load_taxonomy
+from gems_craft.library.schema.validation import validate_libraries_against_taxonomy
 from gems_craft.study.parsing import parse_yaml_system
 from gems_craft.study.resolve_components import (
     build_data_base,

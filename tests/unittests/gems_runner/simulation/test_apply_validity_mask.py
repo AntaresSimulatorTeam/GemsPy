@@ -16,7 +16,7 @@ import numpy as np
 import xarray as xr
 
 from gems_craft.expression.expression import literal, param, var
-from gems_craft.model.constraint import Constraint
+from gems_craft.library.constraint import Constraint
 from gems_runner.simulation.optimization import (
     _apply_validity_mask,
     _constraint_validity_mask,

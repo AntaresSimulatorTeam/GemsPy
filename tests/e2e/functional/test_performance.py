@@ -18,7 +18,7 @@ import pandas as pd
 
 from gems_craft.expression.expression import ExpressionNode, literal, param, var
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import float_parameter, float_variable, model
+from gems_craft.library import float_parameter, float_variable, model
 from gems_craft.study import (
     Component,
     ConstantData,

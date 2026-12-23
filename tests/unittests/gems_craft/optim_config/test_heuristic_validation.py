@@ -13,9 +13,9 @@
 import pytest
 
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model.model import Model, model
-from gems_craft.model.parameter import float_parameter
-from gems_craft.model.variable import float_variable
+from gems_craft.library.model import Model, model
+from gems_craft.library.parameter import float_parameter
+from gems_craft.library.variable import float_variable
 from gems_craft.optim_config.parsing import (
     HeuristicConfig,
     HeuristicElementConfig,

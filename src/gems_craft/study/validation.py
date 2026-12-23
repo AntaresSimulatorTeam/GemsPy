@@ -19,7 +19,7 @@ into its runtime objects) and from `study.py` (which only holds them together)
 
 from typing import Dict
 
-from gems_craft.model import Model
+from gems_craft.library import Model
 from gems_craft.study.study import Study
 from gems_craft.study.system import System
 

@@ -23,10 +23,10 @@ from gems_craft.expression.expression import (
     var,
 )
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import Constraint, float_variable, model
-from gems_craft.model.common import ValueType
-from gems_craft.model.port import port_field_def
-from gems_craft.model.variable import bool_var, int_variable
+from gems_craft.library import Constraint, float_variable, model
+from gems_craft.library.common import ValueType
+from gems_craft.library.port import port_field_def
+from gems_craft.library.variable import bool_var, int_variable
 
 
 @pytest.mark.parametrize(

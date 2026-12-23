@@ -28,7 +28,7 @@ from gems_craft.expression.expression import (
     var,
 )
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import Constraint, Model, float_parameter, float_variable, model
+from gems_craft.library import Constraint, Model, float_parameter, float_variable, model
 
 TIME_DEPENDENT = IndexingStructure(True, False)
 CONSTANT = IndexingStructure(False, False)

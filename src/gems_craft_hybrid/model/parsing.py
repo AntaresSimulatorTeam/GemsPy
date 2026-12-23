@@ -15,7 +15,7 @@ from typing import Any, Dict
 
 from yaml import safe_dump
 
-from gems_craft.model.parsing import LibrarySchema
+from gems_craft.library.schema.parsing import LibrarySchema
 
 
 def write_yaml_hybrid_library(library: LibrarySchema, path: Path) -> None:

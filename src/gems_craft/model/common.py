@@ -1,4 +1,4 @@
-# Copyright (c) 2024, RTE (https://www.rte-france.com)
+# Copyright (c) 2026, RTE (https://www.rte-france.com)
 #
 # See AUTHORS.txt
 #
@@ -10,14 +10,13 @@
 #
 # This file is part of the Antares project.
 
-"""
-Module for common classes used in models.
-"""
+"""Deprecated: use :mod:`gems_craft.library.common`."""
 
-from enum import Enum
+import importlib
+import sys
 
+from gems_craft.library.common import *  # noqa: F401,F403
 
-class ValueType(Enum):
-    CONTINUOUS = "CONTINUOUS"
-    INTEGER = "INTEGER"
-    BINARY = "BINARY"
+# The old name is the same module object as the new one, private names
+# included.
+sys.modules[__name__] = importlib.import_module("gems_craft.library.common")

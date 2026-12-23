@@ -20,7 +20,7 @@ from typing import Any, Dict
 import pytest
 from yaml import safe_load
 
-from gems_craft.model.parsing import (
+from gems_craft.library.schema.parsing import (
     AreaConnectionSchema,
     FieldSchema,
     LibrarySchema,

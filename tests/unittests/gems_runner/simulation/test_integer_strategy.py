@@ -23,9 +23,9 @@ import pytest
 
 from gems_craft.expression.expression import LowerBoundNode, literal, param, var
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model.model import model
-from gems_craft.model.parameter import float_parameter
-from gems_craft.model.variable import float_variable, int_variable
+from gems_craft.library.model import model
+from gems_craft.library.parameter import float_parameter
+from gems_craft.library.variable import float_variable, int_variable
 from gems_craft.study import DataBase, Study, System
 from gems_craft.study.data import TimeSeriesData
 from gems_craft.study.parsing import HeuristicId, IntegerStrategy, IntegerStrategyId

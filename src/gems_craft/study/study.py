@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Dict, List
 
-from gems_craft.model.model import Model
+from gems_craft.library.model import Model
 from gems_craft.study.data import DataBase
 from gems_craft.study.scenario_builder import ScenarioBuilder
 from gems_craft.study.system import Component, System

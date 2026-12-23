@@ -70,11 +70,11 @@ The codebase is split into three packages along a solver-dependency boundary:
 
 ### Core Modules
 
-**`gems_craft/model/`** — Immutable model templates.
+**`gems_craft/library/`** — Model libraries: immutable model templates and the YAML they are read from. `schema/` holds the pydantic mirrors of the YAML files (`parsing.py`, `taxonomy.py`) and the checks on them (`validation.py`); `resolve_library.py` turns schemas into domain objects and is the only module importing both; every other module is a resolved domain object. Pydantic classes for library elements end in `Schema`; `model_config`/`model_validate`/`model_dump` are pydantic API, unrelated to GEMS models. `gems_craft.model` is a deprecated alias of this package, kept for one release.
 - `Model`: defines component behavior (parameters, variables, constraints, ports)
 - `Library`: a collection of models, loaded from YAML
-- `Taxonomy` (`taxonomy.py`): categories naming the items a model must expose. Models opt in via `taxonomy-category`. `taxonomy.py` holds the data and `load_taxonomy` only; conformance lives in `validation.py` (`check_library_against_taxonomy`, and `validate_libraries_against_taxonomy` for libraries declaring a `taxonomy`), which `load_study` calls after parsing — `parse_yaml_library` stays a pure reader. `load_study` reads the `Taxonomy` from the optional `input/taxonomy.yml`.
-- `PortTypeSchema` (`parsing.py`) also declares the hybrid-only `area-connection` (`AreaConnectionSchema`) and `thermal-capacity-connection` (`PortThermalCapacitySchema`) fields; `resolve_library.py`'s `_convert_port_type` parses and discards them for every library, hybrid or not.
+- `Taxonomy` (`schema/taxonomy.py`): categories naming the items a model must expose. Models opt in via `taxonomy-category`. `taxonomy.py` holds the data and `load_taxonomy` only; conformance lives in `schema/validation.py` (`check_library_against_taxonomy`, and `validate_libraries_against_taxonomy` for libraries declaring a `taxonomy`), which `load_study` calls after parsing — `parse_yaml_library` stays a pure reader. `load_study` reads the `Taxonomy` from the optional `input/taxonomy.yml`.
+- `PortTypeSchema` (`schema/parsing.py`) also declares the hybrid-only `area-connection` (`AreaConnectionSchema`) and `thermal-capacity-connection` (`PortThermalCapacitySchema`) fields; `resolve_library.py`'s `_convert_port_type` parses and discards them for every library, hybrid or not.
 
 **`gems_craft/expression/`** — Mathematical expression language and AST (structural/static analysis only — no numeric evaluation).
 - `ExpressionNode`: base frozen dataclass for all expression tree nodes

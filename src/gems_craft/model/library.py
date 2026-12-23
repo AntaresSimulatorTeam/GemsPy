@@ -1,4 +1,4 @@
-# Copyright (c) 2024, RTE (https://www.rte-france.com)
+# Copyright (c) 2026, RTE (https://www.rte-france.com)
 #
 # See AUTHORS.txt
 #
@@ -9,29 +9,14 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-from dataclasses import dataclass
-from typing import Dict, Iterable, Optional
 
-from gems_craft.model import Model, PortType
+"""Deprecated: use :mod:`gems_craft.library.library`."""
 
+import importlib
+import sys
 
-@dataclass(frozen=True)
-class Library:
-    id: str
-    port_types: Dict[str, PortType]
-    models: Dict[str, Model]
-    taxonomy: Optional[str] = None
+from gems_craft.library.library import *  # noqa: F401,F403
 
-
-def library(
-    id: str,
-    port_types: Iterable[PortType],
-    models: Iterable[Model],
-    taxonomy: Optional[str] = None,
-) -> Library:
-    return Library(
-        id=id,
-        port_types=dict((p.id, p) for p in port_types),
-        models=dict((m.id, m) for m in models),
-        taxonomy=taxonomy,
-    )
+# The old name is the same module object as the new one, private names
+# included.
+sys.modules[__name__] = importlib.import_module("gems_craft.library.library")

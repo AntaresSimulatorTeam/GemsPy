@@ -43,8 +43,8 @@ parts of the study from in-memory data.
 ### Loading the library and the system
 
 ~~~ python
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
+from gems_craft.library.resolve_library import resolve_library
 from gems_craft.study.parsing import parse_yaml_system
 from gems_craft.study.resolve_components import resolve_system, build_data_base
 from pathlib import Path
@@ -103,7 +103,7 @@ Writing is split, because the two files do not keep the same empty keys. `write_
 ~~~ python
 from pathlib import Path
 
-from gems_craft.model.parsing import parse_yaml_library
+from gems_craft.library.schema.parsing import parse_yaml_library
 from gems_craft_hybrid.model.parsing import write_yaml_hybrid_library
 
 with open("hybrid_lib.yml") as f:

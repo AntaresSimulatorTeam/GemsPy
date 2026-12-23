@@ -6,11 +6,11 @@ from yaml import dump, safe_load
 
 from gems_craft.expression import literal, maximum, var
 from gems_craft.expression.expression import port_field
-from gems_craft.model import Constraint, ModelPort, PortType, model
-from gems_craft.model.parsing import LibrarySchema, parse_yaml_library
-from gems_craft.model.port import PortField, PortFieldDefinition, PortFieldId
-from gems_craft.model.resolve_library import resolve_library
-from gems_craft.model.variable import float_variable
+from gems_craft.library import Constraint, ModelPort, PortType, model
+from gems_craft.library.port import PortField, PortFieldDefinition, PortFieldId
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import LibrarySchema, parse_yaml_library
+from gems_craft.library.variable import float_variable
 from gems_craft.study import Component, PortRef, PortsConnection
 from gems_craft.study.parsing import (
     ComponentSchema,
