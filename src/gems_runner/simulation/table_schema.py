@@ -42,7 +42,7 @@ OBJECTIVE_VALUE_OUTPUT = "objective-value"
 
 PARQUET_COMPRESSION: Literal["zstd"] = "zstd"
 PARQUET_COMPRESSION_LEVEL = 3
-PARQUET_ROW_GROUP_SIZE = 1024 * 1024  # as Antares Simulator
+PARQUET_ROW_GROUP_SIZE = 1024 * 1024
 
 # One schema for the simulation table, whatever the content: nullable integer
 # indices (empty for a missing dimension), string labels and float values.
