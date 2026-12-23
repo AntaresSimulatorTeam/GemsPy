@@ -13,9 +13,11 @@ from gems_craft.model.resolve_library import resolve_library
 from gems_craft.model.variable import float_variable
 from gems_craft.study import Component, PortRef, PortsConnection
 from gems_craft.study.parsing import (
+    ComponentSchema,
     SystemSchema,
     load_input_system,
     parse_yaml_system,
+    write_yaml_system,
 )
 from gems_craft.study.resolve_components import resolve_system
 from gems_craft.study.validation import check_component_models
@@ -213,6 +215,39 @@ def test_resolve_system_normalizes_list_properties_to_dict(
         "technology": "nuclear",
         "company": "rhonepower",
     }
+
+
+_SYSTEM_WITH_DUPLICATE_COMPONENT_IDS = """\
+system:
+  components:
+    - id: generator
+      model: basic.generator
+    - id: node
+      model: basic.node
+    - id: generator
+      model: basic.demand
+"""
+
+
+def test_parse_yaml_system_duplicate_component_ids_raises() -> None:
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        parse_yaml_system(io.StringIO(_SYSTEM_WITH_DUPLICATE_COMPONENT_IDS))
+
+
+def test_write_yaml_system_duplicate_component_ids_raises(tmp_path: Path) -> None:
+    system = SystemSchema(
+        components=[
+            ComponentSchema(id="generator", model="basic.generator"),
+            ComponentSchema(id="generator", model="basic.demand"),
+        ]
+    )
+    with pytest.raises(
+        ValueError, match="Duplicate component id in system: 'generator'"
+    ):
+        write_yaml_system(system, tmp_path / "system.yml")
+    assert not (tmp_path / "system.yml").exists()
 
 
 _SYSTEM_WITH_PROPERTIES_MISSING_KEY = """\
