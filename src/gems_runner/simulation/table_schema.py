@@ -42,7 +42,7 @@ OBJECTIVE_VALUE_OUTPUT = "objective-value"
 
 PARQUET_COMPRESSION: Literal["zstd"] = "zstd"
 PARQUET_COMPRESSION_LEVEL = 3
-PARQUET_ROW_GROUP_SIZE = 64_000
+PARQUET_ROW_GROUP_SIZE = 1024 * 1024  # as Antares Simulator
 
 # One schema for the simulation table, whatever the content: nullable integer
 # indices (empty for a missing dimension), string labels and float values.
@@ -62,7 +62,7 @@ SIMULATION_TABLE_SCHEMA = pa.schema(
         (
             column.value,
             (
-                pa.int64()
+                pa.uint32()
                 if column in _INDEX_COLUMNS
                 else pa.string() if column in _LABEL_COLUMNS else pa.float64()
             ),
@@ -75,7 +75,7 @@ SIMULATION_TABLE_SCHEMA = pa.schema(
 # empty cells (e.g. the component of the objective-value row).
 SIMULATION_TABLE_DTYPES: Dict[str, Any] = {
     column.value: (
-        "Int64"
+        "UInt32"
         if column in _INDEX_COLUMNS
         else pd.StringDtype("python") if column in _LABEL_COLUMNS else "float64"
     )

@@ -367,7 +367,7 @@ class _TableFile:
         self._buffer, self._buffered_rows = [], 0
 
 
-_PANDAS_TYPES = {pa.int64(): pd.Int64Dtype(), pa.string(): pd.StringDtype("python")}
+_PANDAS_TYPES = {pa.uint32(): pd.UInt32Dtype(), pa.string(): pd.StringDtype("python")}
 
 
 def _to_frame(table: pa.Table) -> pd.DataFrame:
