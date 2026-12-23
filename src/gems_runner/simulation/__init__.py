@@ -10,6 +10,11 @@
 #
 # This file is part of the Antares project.
 
+from .carry_over import (
+    CarryOverLengths,
+    CarryOverLengthTable,
+    evaluate_carry_over_lengths,
+)
 from .couplings import CouplingRow, build_couplings, dump_couplings
 from .optimization import (
     DecomposedProblems,
