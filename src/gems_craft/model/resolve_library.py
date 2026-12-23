@@ -9,7 +9,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-from typing import Dict, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set, Union
 
 from gems_craft.expression import ExpressionNode, literal
 from gems_craft.expression.degree import is_linear
@@ -56,18 +56,14 @@ def resolve_library(
      - parses expressions and resolves references to variables/params
     """
     yaml_lib_dict = dict((l.id, l) for l in input_libs)
+    preloaded_libs = preloaded_libs or []
+    _check_set_ids(yaml_lib_dict.values(), preloaded_libs)
 
-    preloaded_port_types = {}
-    if preloaded_libs:
-        for preloaded_lib in preloaded_libs:
-            preloaded_port_types.update(preloaded_lib.port_types)
-
-    output_lib_dict: Dict[str, Library] = (
-        dict((l.id, l) for l in preloaded_libs) if preloaded_libs else {}
-    )
+    output_lib_dict: Dict[str, Library] = dict((l.id, l) for l in preloaded_libs)
 
     remaining_lib_ids: List[str] = list(yaml_lib_dict)
-    treated_lib_ids: Set[str] = set()
+    # Preloaded libraries can be dependencies.
+    treated_lib_ids: Set[str] = set(output_lib_dict) - yaml_lib_dict.keys()
     import_stack: List[str] = []
 
     while remaining_lib_ids:
@@ -87,10 +83,12 @@ def resolve_library(
                 taxonomy=cur_yaml_lib.taxonomy,
             )
 
-            # Add already parsed port types from dependencies in current lib
-            _add_preloaded_port_types_to_current_lib(preloaded_port_types, current_lib)
-            _add_resolved_dependent_port_types_to_current_lib(
-                output_lib_dict, treated_lib_ids, cur_yaml_lib, current_lib
+            # Port types and sets of preloaded libraries are visible to all.
+            _add_libs_to_current_lib(preloaded_libs, current_lib)
+            done_dependencies = set(cur_yaml_lib.dependencies) & treated_lib_ids
+            _add_libs_to_current_lib(
+                [output_lib_dict[lib_id] for lib_id in done_dependencies],
+                current_lib,
             )
 
             remaining_dependencies = set(cur_yaml_lib.dependencies) - treated_lib_ids
@@ -105,21 +103,47 @@ def resolve_library(
     return output_lib_dict
 
 
-def _add_preloaded_port_types_to_current_lib(
-    preloaded_port_types: dict[str, PortType], current_lib: Library
+def _check_set_ids(
+    input_libs: Iterable[LibrarySchema], preloaded_libs: Iterable[Library]
 ) -> None:
-    current_lib.port_types.update(preloaded_port_types)
+    """A global set is declared by a single library; others use it by depending
+    on that library. A local set may not have the name of any global set, even
+    one its library cannot see: both could meet through a port."""
+    input_libs, preloaded_libs = list(input_libs), list(preloaded_libs)
+    # The sets of a preloaded library include those of its dependencies.
+    owners = {set_id: lib.id for lib in preloaded_libs for set_id in lib.sets}
+    for lib in input_libs:
+        for s in lib.sets:
+            if s.id in owners:
+                raise ValueError(
+                    f"Global set '{s.id}' is defined twice "
+                    f"(libraries '{owners[s.id]}' and '{lib.id}')."
+                )
+            owners[s.id] = lib.id
+
+    local_sets = [
+        (f"{lib.id}.{m.id}", s.id)
+        for lib in input_libs
+        for m in lib.models
+        for s in m.sets
+    ] + [
+        (m.id, set_id)
+        for lib in preloaded_libs
+        for m in lib.models.values()
+        for set_id in m.local_sets
+    ]
+    for model_id, set_id in local_sets:
+        if set_id in owners:
+            raise ValueError(
+                f"Local set '{set_id}' of model '{model_id}' collides with the "
+                f"global set of library '{owners[set_id]}'."
+            )
 
 
-def _add_resolved_dependent_port_types_to_current_lib(
-    output_lib_dict: Dict[str, Library],
-    treated_lib_ids: Set[str],
-    cur_yaml_lib: LibrarySchema,
-    current_lib: Library,
-) -> None:
-    done_dependencies = set(cur_yaml_lib.dependencies) & treated_lib_ids
-    for done_lib in done_dependencies:
-        current_lib.port_types.update(output_lib_dict[done_lib].port_types)
+def _add_libs_to_current_lib(libs: Iterable[Library], current_lib: Library) -> None:
+    for lib in libs:
+        current_lib.port_types.update(lib.port_types)
+        current_lib.sets.update(lib.sets)
 
 
 def _update_treated_libs_and_import_stack(
@@ -140,13 +164,15 @@ def _resolve_lib(
         )
     current_lib.port_types.update(port_types_dict)
 
+    current_lib.sets.update(s.id for s in cur_yaml_lib.sets)
+
     cur_yaml_lib_model_ids = [model.id for model in cur_yaml_lib.models]
     for id in cur_yaml_lib_model_ids:
         if cur_yaml_lib_model_ids.count(id) > 1:
             raise Exception(f"Model {id} is defined twice")
 
     models = [
-        _resolve_model(m, current_lib.port_types, current_lib.id)
+        _resolve_model(m, current_lib.port_types, current_lib.id, current_lib.sets)
         for m in cur_yaml_lib.models
     ]
 
@@ -197,13 +223,25 @@ def _forbid_sum_connections_on_own_port(
 
 
 def _resolve_model(
-    input_model: ModelSchema, port_types: Dict[str, PortType], library_id: str
+    input_model: ModelSchema,
+    port_types: Dict[str, PortType],
+    library_id: str,
+    visible_global_sets: Set[str],
 ) -> Model:
+    local_set_ids: Set[str] = set()
+    for s in input_model.sets:
+        if s.id in local_set_ids:
+            raise ValueError(
+                f"Local set '{s.id}' is defined twice in model '{input_model.id}'."
+            )
+        local_set_ids.add(s.id)
+
     identifiers = ModelIdentifiers(
         variables={v.id for v in input_model.variables},
         parameters={p.id for p in input_model.parameters},
         constraints={c.id for c in input_model.binding_constraints}
         | {c.id for c in input_model.constraints},
+        sets=local_set_ids | visible_global_sets,
     )
 
     own_port_fields: Set[tuple] = {
@@ -250,7 +288,7 @@ def _resolve_model(
 
     return model(
         id=f"{library_id}.{input_model.id}",
-        parameters=[_to_parameter(p) for p in input_model.parameters],
+        parameters=[_to_parameter(p, identifiers) for p in input_model.parameters],
         variables=[_to_variable(v, identifiers) for v in input_model.variables],
         ports=[_resolve_model_port(p, port_types) for p in input_model.ports],
         port_fields_definitions=[
@@ -262,6 +300,7 @@ def _resolve_model(
         objective_contributions=objective_contributions,
         extra_outputs=extra_outputs,
         properties=[p.id for p in input_model.properties],
+        local_sets=local_set_ids,
     )
 
 
@@ -281,11 +320,27 @@ def _resolve_field_definition(
     )
 
 
-def _to_parameter(param: ParameterSchema) -> Parameter:
+def _structure(
+    schema: Union[ParameterSchema, VariableSchema],
+    kind: str,
+    identifiers: ModelIdentifiers,
+) -> IndexingStructure:
+    indexed_by = frozenset(schema.indexed_by)
+    unknown = indexed_by - identifiers.sets
+    if unknown:
+        raise ValueError(
+            f"{kind} '{schema.id}' is indexed by undeclared set(s): {sorted(unknown)}"
+        )
+    return IndexingStructure(
+        schema.time_dependent, schema.scenario_dependent, indexed_by
+    )
+
+
+def _to_parameter(param: ParameterSchema, identifiers: ModelIdentifiers) -> Parameter:
     return Parameter(
         name=param.id,
         type=ValueType.CONTINUOUS,
-        structure=IndexingStructure(param.time_dependent, param.scenario_dependent),
+        structure=_structure(param, "Parameter", identifiers),
     )
 
 
@@ -305,7 +360,7 @@ def _to_variable(var: VariableSchema, identifiers: ModelIdentifiers) -> Variable
             "integer": ValueType.INTEGER,
             "binary": ValueType.BINARY,
         }[var.variable_type],
-        structure=IndexingStructure(var.time_dependent, var.scenario_dependent),
+        structure=_structure(var, "Variable", identifiers),
         lower_bound=_to_expression_if_present(var.lower_bound, identifiers),
         upper_bound=_to_expression_if_present(var.upper_bound, identifiers),
     )

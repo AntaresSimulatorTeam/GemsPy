@@ -33,6 +33,7 @@ from gems_craft.model import Constraint, Model, float_parameter, float_variable,
 TIME_DEPENDENT = IndexingStructure(True, False)
 CONSTANT = IndexingStructure(False, False)
 SCENARIO_DEPENDENT = IndexingStructure(False, True)
+INDEXED_BY_FUEL = IndexingStructure(True, True, frozenset({"fuel"}))
 
 _DOES_NOT_DEPEND_ON_TIME = "reads an expression that does not depend on time."
 
@@ -55,6 +56,7 @@ def _model(
             float_variable("x"),
             float_variable("y", upper_bound=upper_bound),
             float_variable("z", structure=CONSTANT),
+            float_variable("w", structure=INDEXED_BY_FUEL),
         ],
         constraints=(
             [Constraint("c0", constraint <= 10)] if constraint is not None else None
@@ -112,13 +114,13 @@ def test_valid_time_operators_are_accepted(expr: ExpressionNode) -> None:
             id="index",
         ),
         pytest.param(
-            var("x").set_index("fuel", position=param("k")),
+            var("w").set_index("fuel", position=param("k")),
             "the set index 'k' depends on time, but must be time-independent. "
             "Declare 'k' with `time-dependent: false`.",
             id="set-index",
         ),
         pytest.param(
-            var("x").set_index("fuel", relative_shift=param("k")),
+            var("w").set_index("fuel", relative_shift=param("k")),
             "the set shift 'k' depends on time, but must be time-independent. "
             "Declare 'k' with `time-dependent: false`.",
             id="set-shift",

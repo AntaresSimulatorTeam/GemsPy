@@ -410,6 +410,51 @@ system:
     }
 
 
+_SYSTEM_WITH_SETS = """\
+system:
+  sets:
+    - id: fuel
+      elements: [gas, coal]
+  components:
+    - id: A
+      model: basic.area
+      sets:
+        - id: segment
+          elements: 0..2
+      parameters:
+        - id: p
+          value: 1.0
+          indexed-by: [fuel]
+"""
+
+
+def test_parse_yaml_system_sets_and_indexed_by() -> None:
+    system = parse_yaml_system(io.StringIO(_SYSTEM_WITH_SETS))
+    assert system.sets is not None
+    assert system.sets[0].id == "fuel"
+    assert system.sets[0].elements == ["gas", "coal"]
+    component = system.components[0]
+    assert component.sets is not None
+    assert component.sets[0].id == "segment"
+    assert component.sets[0].elements == [0, 1, 2]
+    assert component.parameters[0].indexed_by == ["fuel"]
+
+
+@pytest.mark.parametrize(
+    "elements, error",
+    [
+        ("not-a-range", "Invalid elements range"),
+        ("5..2", "Range start must be"),
+        # YAML reads NO as False, which would become 0
+        ("[FR, NO]", "YAML boolean"),
+    ],
+)
+def test_set_instance_invalid_elements_raises(elements: str, error: str) -> None:
+    system_yaml = f"system:\n  sets:\n    - id: fuel\n      elements: {elements}\n  components: []\n"
+    with pytest.raises(ValueError, match=error):
+        parse_yaml_system(io.StringIO(system_yaml))
+
+
 def test_parse_yaml_system_rejects_key_outside_system() -> None:
     system = """
 system:
