@@ -135,15 +135,15 @@ def _normalize_objective_contributions(
 
 
 def _is_objective_contribution_valid(
-    model: "Model", objective_contribution: ExpressionNode
+    gems_model: "Model", objective_contribution: ExpressionNode
 ) -> bool:
     if not is_linear(objective_contribution):
         raise ValueError("Objective contribution must be a linear expression.")
 
     data_structure_provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {**model.constraints, **model.binding_constraints},
+        gems_model.parameters,
+        gems_model.variables,
+        {**gems_model.constraints, **gems_model.binding_constraints},
     )
     objective_structure = compute_indexation(
         objective_contribution, data_structure_provider
@@ -165,20 +165,20 @@ def _iter_nodes(node: ExpressionNode) -> Iterator[ExpressionNode]:
                 yield from _iter_nodes(child)
 
 
-def _model_expressions(model: "Model") -> Iterator[Tuple[str, ExpressionNode]]:
-    """Every expression of *model*, with a description of where it is."""
-    for c in model.get_all_constraints():
+def _model_expressions(gems_model: "Model") -> Iterator[Tuple[str, ExpressionNode]]:
+    """Every expression of *gems_model*, with a description of where it is."""
+    for c in gems_model.get_all_constraints():
         for expr in (c.expression, c.lower_bound, c.upper_bound):
             yield f"constraint '{c.name}'", expr
-    for v in model.variables.values():
+    for v in gems_model.variables.values():
         for bound in (v.lower_bound, v.upper_bound):
             if bound is not None:
                 yield f"variable '{v.name}'", bound
-    for name, expr in (model.objective_contributions or {}).items():
+    for name, expr in (gems_model.objective_contributions or {}).items():
         yield f"objective contribution '{name}'", expr
-    for name, expr in (model.extra_outputs or {}).items():
+    for name, expr in (gems_model.extra_outputs or {}).items():
         yield f"extra output '{name}'", expr
-    for port_field, definition in model.port_fields_definitions.items():
+    for port_field, definition in gems_model.port_fields_definitions.items():
         yield (
             f"port field definition '{port_field.port_name}.{port_field.field_name}'",
             definition.definition,
@@ -206,7 +206,7 @@ def _index_amounts(
             yield bound, value
 
 
-def _check_index_amounts(model: "Model") -> None:
+def _check_index_amounts(gems_model: "Model") -> None:
     """A time shift, time index, time sum bound (an absolute bound, or the
     offset of a bound relative to ``t``), set index (``x[fuel=a]``) or set shift
     (``x[fuel+a]``) must be time-independent and contain no variable, port field
@@ -214,11 +214,11 @@ def _check_index_amounts(model: "Model") -> None:
     apply to an expression that depends on time (``sum(y)`` need not). This
     depends on the declared structure only, not on the data."""
     provider = _make_structure_provider(
-        model.parameters,
-        model.variables,
-        {c.name: c for c in model.get_all_constraints()},
+        gems_model.parameters,
+        gems_model.variables,
+        {c.name: c for c in gems_model.get_all_constraints()},
     )
-    for where, expr in _model_expressions(model):
+    for where, expr in _model_expressions(gems_model):
         for node in _iter_nodes(expr):
             if isinstance(node, SetIndexNode):
                 for kind, value in (
@@ -226,7 +226,7 @@ def _check_index_amounts(model: "Model") -> None:
                     ("set shift", node.relative_shift),
                 ):
                     if value is not None:
-                        prefix = f"Model '{model.id}', {where}: the {kind} '{print_expr(value)}'"
+                        prefix = f"Model '{gems_model.id}', {where}: the {kind} '{print_expr(value)}'"
                         _check_index_amount(prefix, value, provider)
                 continue
             if not isinstance(node, (TimeShiftNode, TimeEvalNode, TimeSumNode)):
@@ -234,9 +234,9 @@ def _check_index_amounts(model: "Model") -> None:
             kind = _TIME_OPERATOR_KINDS[type(node)]
             amount_kind = f"{kind} bound" if isinstance(node, TimeSumNode) else kind
             for shown, value in _index_amounts(node):
-                prefix = f"Model '{model.id}', {where}: the {amount_kind} '{print_expr(shown)}'"
+                prefix = f"Model '{gems_model.id}', {where}: the {amount_kind} '{print_expr(shown)}'"
                 _check_index_amount(prefix, value, provider)
-            prefix = f"Model '{model.id}', {where}: the {kind} of '{print_expr(node.operand)}'"
+            prefix = f"Model '{gems_model.id}', {where}: the {kind} of '{print_expr(node.operand)}'"
             _check_time_operand(prefix, node.operand, provider)
 
 

@@ -41,6 +41,11 @@ All notable changes to GemsPy are documented here.
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
 
+### Removed
+- **`gems_craft.libs`** - the package held only `lib_path`, the path of a
+  folder that ships no model library. Libraries are read from the study's
+  `input/model-libraries/` folder.
+
 ### Fixed
 - `x[d]` with `d` varying per component or per scenario read `x` at the
   first value of `d` only.

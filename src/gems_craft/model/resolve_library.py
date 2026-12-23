@@ -31,7 +31,6 @@ from gems_craft.model import (
     model,
 )
 from gems_craft.model.library import Library
-from gems_craft.model.model import model
 from gems_craft.model.parsing import (
     ConstraintSchema,
     FieldSchema,
