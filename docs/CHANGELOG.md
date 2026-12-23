@@ -40,6 +40,18 @@ All notable changes to GemsPy are documented here.
 - **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
+- **`gems_craft.model` renamed to `gems_craft.library`** - the package holds
+  everything a model library file declares, not only models. The pydantic
+  mirrors of the YAML files and the checks on them moved to
+  `gems_craft.library.schema`: `gems_craft.model.parsing` is now
+  `gems_craft.library.schema.parsing`, and likewise for `taxonomy` and
+  `validation`. Other modules keep their name: `gems_craft.model.port` is now
+  `gems_craft.library.port`.
+
+### Deprecated
+- **`gems_craft.model`** - still importable, with all its former submodules,
+  and emits a `DeprecationWarning`. Removed in a later major release: import
+  from `gems_craft.library` instead.
 
 ### Removed
 - **`gems_craft.libs`** - the package held only `lib_path`, the path of a
