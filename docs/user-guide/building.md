@@ -11,7 +11,7 @@ Models and libraries can also be built with the Python API. Here is the
 `simple_library` used below, with `bus`, `load` and `generator` models:
 
 ~~~ python
-from gems_craft.model.parsing import (
+from gems_craft.library.schema.parsing import (
     LibrarySchema,
     ModelSchema,
     ParameterSchema,
@@ -23,7 +23,7 @@ from gems_craft.model.parsing import (
     ConstraintSchema,
     ObjectiveContributionSchema,
 )
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.resolve_library import resolve_library
 
 flow = PortTypeSchema(id="flow", fields=[FieldSchema(id="flow")])
 

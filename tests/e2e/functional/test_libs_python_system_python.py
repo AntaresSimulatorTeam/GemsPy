@@ -39,8 +39,8 @@ import pytest
 
 from gems_craft.expression import literal, param, var
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import Model, ModelPort, float_parameter, float_variable, model
-from gems_craft.model.port import PortFieldDefinition, PortFieldId
+from gems_craft.library import Model, ModelPort, float_parameter, float_variable, model
+from gems_craft.library.port import PortFieldDefinition, PortFieldId
 from gems_craft.study import (
     Component,
     ConstantData,

@@ -18,14 +18,14 @@ def test_extra_output_with_sum_connections() -> None:
     """
     from gems_craft.expression import var
     from gems_craft.expression.expression import literal, port_field
-    from gems_craft.model.model import ModelPort, model
-    from gems_craft.model.port import (
+    from gems_craft.library.model import ModelPort, model
+    from gems_craft.library.port import (
         PortField,
         PortFieldDefinition,
         PortFieldId,
         PortType,
     )
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import (
         Component,
         DataBase,
@@ -105,8 +105,8 @@ def test_extra_output_nonlinear() -> None:
     """
     from gems_craft.expression import var
     from gems_craft.expression.expression import literal
-    from gems_craft.model.model import model
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 
@@ -146,8 +146,8 @@ def test_extra_output_abs_round_on_variable() -> None:
     """
     from gems_craft.expression import var
     from gems_craft.expression.expression import literal
-    from gems_craft.model.model import model
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 
@@ -195,9 +195,9 @@ def test_extra_output_min_on_variable() -> None:
     """
     from gems_craft.expression import param, var
     from gems_craft.expression.expression import literal, minimum
-    from gems_craft.model.model import model
-    from gems_craft.model.parameter import float_parameter
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.parameter import float_parameter
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import ConstantData, DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 
@@ -251,8 +251,8 @@ def test_extra_output_lower_bound_and_upper_bound() -> None:
         literal,
         var,
     )
-    from gems_craft.model.model import model
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 
@@ -295,9 +295,9 @@ def test_extra_output_bound_broadcasts_over_time() -> None:
     from gems_craft.expression import param
     from gems_craft.expression.expression import UpperBoundNode, literal, var
     from gems_craft.expression.indexing_structure import IndexingStructure
-    from gems_craft.model.model import model
-    from gems_craft.model.parameter import float_parameter
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.parameter import float_parameter
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import ConstantData, DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 
@@ -341,9 +341,9 @@ def test_extra_output_comparison() -> None:
     """
     from gems_craft.expression import param, var
     from gems_craft.expression.expression import Comparator, ComparisonNode, literal
-    from gems_craft.model.model import model
-    from gems_craft.model.parameter import float_parameter
-    from gems_craft.model.variable import float_variable
+    from gems_craft.library.model import model
+    from gems_craft.library.parameter import float_parameter
+    from gems_craft.library.variable import float_variable
     from gems_craft.study import ConstantData, DataBase, Study, System, create_component
     from gems_runner.simulation import TimeBlock, build_problem
 

@@ -12,7 +12,7 @@
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
-from gems_craft.model.library import Library
+from gems_craft.library.library import Library
 from gems_craft.study import (
     Component,
     ConstantData,

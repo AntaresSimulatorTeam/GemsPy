@@ -20,8 +20,8 @@ that reading and validating stay separate concerns — mirroring
 
 from typing import Callable, Dict, List, Optional
 
-from gems_craft.model.parsing import LibrarySchema, ModelSchema
-from gems_craft.model.taxonomy import Taxonomy, TaxonomyCategory, TaxonomyItem
+from gems_craft.library.schema.parsing import LibrarySchema, ModelSchema
+from gems_craft.library.schema.taxonomy import Taxonomy, TaxonomyCategory, TaxonomyItem
 
 
 def validate_libraries_against_taxonomy(

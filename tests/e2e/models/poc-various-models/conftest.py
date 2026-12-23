@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.resolve_library import Library, resolve_library
+from gems_craft.library.resolve_library import Library, resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
 
 
 @pytest.fixture(scope="session")

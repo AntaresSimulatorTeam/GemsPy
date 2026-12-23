@@ -20,9 +20,9 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from gems_craft.expression.degree import is_linear
 from gems_craft.expression.uses_sum_connections_on import uses_sum_connections_on
-from gems_craft.model import PortField, PortType
-from gems_craft.model.model import Model
-from gems_craft.model.port import PortFieldId
+from gems_craft.library import PortField, PortType
+from gems_craft.library.model import Model
+from gems_craft.library.port import PortFieldId
 from gems_craft.study.parsing import IntegerStrategy
 from gems_craft.utils import require_not_none
 

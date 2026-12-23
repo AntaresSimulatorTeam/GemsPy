@@ -39,7 +39,7 @@ from gems_craft.expression.expression import (
     var,
 )
 from gems_craft.expression.visitor import visit
-from gems_craft.model.port import PortFieldId
+from gems_craft.library.port import PortFieldId
 from gems_runner.simulation.linearize import VectorizedLinearExprBuilder
 from gems_runner.simulation.vectorized_builder import _linopy_add
 

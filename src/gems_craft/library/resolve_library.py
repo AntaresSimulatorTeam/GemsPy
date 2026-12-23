@@ -19,7 +19,7 @@ from gems_craft.expression.parsing.parse_expression import (
     parse_expression,
 )
 from gems_craft.expression.uses_sum_connections_on import uses_sum_connections_on
-from gems_craft.model import (
+from gems_craft.library import (
     Constraint,
     Model,
     ModelPort,
@@ -30,8 +30,9 @@ from gems_craft.model import (
     Variable,
     model,
 )
-from gems_craft.model.library import Library
-from gems_craft.model.parsing import (
+from gems_craft.library.library import Library
+from gems_craft.library.port import PortFieldDefinition, port_field_def
+from gems_craft.library.schema.parsing import (
     ConstraintSchema,
     FieldSchema,
     LibrarySchema,
@@ -42,7 +43,6 @@ from gems_craft.model.parsing import (
     PortTypeSchema,
     VariableSchema,
 )
-from gems_craft.model.port import PortFieldDefinition, port_field_def
 
 
 def resolve_library(

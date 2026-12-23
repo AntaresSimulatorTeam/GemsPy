@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from gems_craft.model.library import Library
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.library import Library
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
 from gems_craft.study.system import Component, System
 
 

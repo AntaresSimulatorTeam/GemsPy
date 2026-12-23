@@ -17,8 +17,8 @@ from typing import List
 import pandas as pd
 import pytest
 
-from gems_craft.model.parsing import LibrarySchema, parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import LibrarySchema, parse_yaml_library
 from gems_craft.study import Study
 from gems_craft.study.parsing import parse_yaml_system
 from gems_craft.study.resolve_components import build_data_base, resolve_system

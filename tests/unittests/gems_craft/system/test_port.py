@@ -14,7 +14,7 @@ import pytest
 
 from gems_craft.expression import literal
 from gems_craft.expression.expression import port_field
-from gems_craft.model import Constraint, ModelPort, PortType, model
+from gems_craft.library import Constraint, ModelPort, PortType, model
 from gems_craft.study import Component, PortRef, PortsConnection, create_component
 from tests.unittests.gems_craft.system.libs.standard import DEMAND_MODEL
 

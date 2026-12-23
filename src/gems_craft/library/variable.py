@@ -17,7 +17,7 @@ from gems_craft.expression import ExpressionNode, literal
 from gems_craft.expression.degree import is_constant
 from gems_craft.expression.equality import expressions_equal_if_present
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model.common import ValueType
+from gems_craft.library.common import ValueType
 
 
 @dataclass

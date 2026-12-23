@@ -12,7 +12,7 @@
 from dataclasses import dataclass
 from typing import Dict, Iterable, Optional
 
-from gems_craft.model import Model, PortType
+from gems_craft.library import Model, PortType
 
 
 @dataclass(frozen=True)

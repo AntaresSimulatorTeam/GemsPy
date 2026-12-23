@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.taxonomy import (
+from gems_craft.library.schema.parsing import parse_yaml_library
+from gems_craft.library.schema.taxonomy import (
     DisplayPriority,
     Taxonomy,
     TaxonomyCategory,
@@ -25,7 +25,7 @@ from gems_craft.model.taxonomy import (
     TaxonomyItem,
     load_taxonomy,
 )
-from gems_craft.model.validation import (
+from gems_craft.library.schema.validation import (
     check_library_against_taxonomy,
     validate_libraries_against_taxonomy,
 )

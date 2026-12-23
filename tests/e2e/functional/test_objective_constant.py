@@ -17,7 +17,7 @@ from typing import Dict
 import pytest
 
 from gems_craft.expression.expression import ExpressionNode, literal, var
-from gems_craft.model import Constraint, float_variable, model
+from gems_craft.library import Constraint, float_variable, model
 from gems_craft.study import Component, DataBase, Study, System
 from gems_runner.simulation import TimeBlock, build_problem
 

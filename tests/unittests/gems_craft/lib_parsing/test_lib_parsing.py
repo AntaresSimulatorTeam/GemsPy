@@ -30,7 +30,7 @@ from gems_craft.expression.expression import (
 )
 from gems_craft.expression.indexing_structure import IndexingStructure
 from gems_craft.expression.parsing.parse_expression import ParsingException
-from gems_craft.model import (
+from gems_craft.library import (
     Constraint,
     ModelPort,
     PortField,
@@ -40,9 +40,9 @@ from gems_craft.model import (
     float_variable,
     model,
 )
-from gems_craft.model.model import PortFieldDefinition, PortFieldId
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.model import PortFieldDefinition, PortFieldId
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
 
 CONSTANT = IndexingStructure(False, False)
 

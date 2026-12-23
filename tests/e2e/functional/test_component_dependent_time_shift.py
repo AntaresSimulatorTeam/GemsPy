@@ -82,11 +82,11 @@ import pytest
 
 from gems_craft.expression import literal, param, var
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import ModelPort, float_parameter, float_variable, model
-from gems_craft.model.constraint import Constraint
-from gems_craft.model.parsing import parse_yaml_library
-from gems_craft.model.port import PortFieldDefinition, PortFieldId
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library import ModelPort, float_parameter, float_variable, model
+from gems_craft.library.constraint import Constraint
+from gems_craft.library.port import PortFieldDefinition, PortFieldId
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import parse_yaml_library
 from gems_craft.study import (
     Component,
     ConstantData,

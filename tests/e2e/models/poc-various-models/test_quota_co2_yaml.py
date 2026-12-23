@@ -16,7 +16,7 @@ This file tests the model of CO2 quota. The models are parsed from a YAML model 
 
 import math
 
-from gems_craft.model.library import Library
+from gems_craft.library.library import Library
 from gems_craft.study import (
     Component,
     ConstantData,

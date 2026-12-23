@@ -41,8 +41,8 @@ from typing import Callable, Tuple
 
 import pytest
 
-from gems_craft.model.parsing import LibrarySchema, parse_yaml_library
-from gems_craft.model.resolve_library import resolve_library
+from gems_craft.library.resolve_library import resolve_library
+from gems_craft.library.schema.parsing import LibrarySchema, parse_yaml_library
 from gems_craft.study.data import DataBase
 from gems_craft.study.parsing import SystemSchema, parse_yaml_system
 from gems_craft.study.resolve_components import (

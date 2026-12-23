@@ -42,7 +42,7 @@ from gems_craft.expression.expression import (
     VariableNode,
 )
 from gems_craft.expression.visitor import visit
-from gems_craft.model.port import PortFieldId
+from gems_craft.library.port import PortFieldId
 from gems_runner.expression.power import real_power
 from gems_runner.simulation.vectorized_builder import (
     VectorizedBuilderBase,

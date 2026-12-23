@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model.common import ValueType
+from gems_craft.library.common import ValueType
 
 
 @dataclass(frozen=True)

@@ -38,10 +38,10 @@ from gems_craft.expression.expression import (
 from gems_craft.expression.indexing import IndexingStructureProvider, compute_indexation
 from gems_craft.expression.indexing_structure import IndexingStructure
 from gems_craft.expression.print import print_expr
-from gems_craft.model.constraint import Constraint
-from gems_craft.model.parameter import Parameter
-from gems_craft.model.port import PortFieldDefinition, PortFieldId, PortType
-from gems_craft.model.variable import Variable
+from gems_craft.library.constraint import Constraint
+from gems_craft.library.parameter import Parameter
+from gems_craft.library.port import PortFieldDefinition, PortFieldId, PortType
+from gems_craft.library.variable import Variable
 
 
 # TODO: Introduce bool_variable ?

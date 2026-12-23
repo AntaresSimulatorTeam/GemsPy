@@ -28,7 +28,7 @@ import xarray as xr
 
 from gems_craft.expression.expression import literal, param, var
 from gems_craft.expression.indexing_structure import IndexingStructure
-from gems_craft.model import Constraint, float_parameter, float_variable, model
+from gems_craft.library import Constraint, float_parameter, float_variable, model
 from gems_craft.study import ConstantData, DataBase, Study, System, create_component
 from gems_runner.simulation import TimeBlock, build_problem
 from gems_runner.simulation.optimization import _validate_initial_values
