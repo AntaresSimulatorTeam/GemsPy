@@ -470,3 +470,56 @@ def test_parse_yaml_system_error_names_the_file(tmp_path: Path) -> None:
         with pytest.raises(ValueError) as error:
             parse_yaml_system(f)
     assert f"Invalid system file {system_file}:" in str(error.value)
+
+
+def test_parse_yaml_system_preserves_strings_and_numeric_or_boolean_types() -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.model
+      properties:
+        - id: district
+          value: no
+      parameters:
+        - id: no
+          value: 12.5
+          time-dependent: no
+        - id: series_param
+          value: no
+          time-dependent: yes
+"""))
+    assert system.id == "no"
+    component = system.components[0]
+    assert component.id == "001"
+    assert component.properties is not None
+    assert component.properties[0].id == "district"
+    assert component.properties[0].value == "no"
+    assert component.parameters is not None
+    num_param, str_param = component.parameters
+    assert num_param.id == "no"
+    assert num_param.value == 12.5
+    assert isinstance(num_param.value, float)
+    assert num_param.time_dependent is False
+    assert str_param.value == "no"
+    assert isinstance(str_param.value, str)
+    assert str_param.time_dependent is True
+
+
+def test_load_input_system_preserves_string_scalars(tmp_path: Path) -> None:
+    system_file = tmp_path / "system.yml"
+    system_file.write_text("""\
+id: no
+components:
+  - id: 001
+    model: lib.model
+    properties:
+      - id: district
+        value: no
+""")
+    system = load_input_system(system_file)
+    assert system.id == "no"
+    assert system.components[0].id == "001"
+    assert system.components[0].properties is not None
+    assert system.components[0].properties[0].value == "no"

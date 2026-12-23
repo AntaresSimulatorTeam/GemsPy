@@ -380,3 +380,31 @@ area-connections:
         ValueError, match=r"area-connections\n\s+Extra inputs are not permitted"
     ):
         parse_yaml_hybrid_system(io.StringIO(system))
+
+
+def test_parse_yaml_hybrid_system_preserves_string_scalars() -> None:
+    system = parse_yaml_hybrid_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.generator
+  area-connections:
+    - component: 001
+      port: balance_port
+      area: no
+  thermal-capacity-connections:
+    - component: 001
+      port: capacity_port
+      thermal-component:
+        area: no
+        cluster-id: 001
+"""))
+    assert system.id == "no"
+    assert system.area_connections is not None
+    assert system.area_connections[0].component == "001"
+    assert system.area_connections[0].area == "no"
+    assert system.thermal_capacity_connections is not None
+    assert system.thermal_capacity_connections[0].thermal_component == (
+        ThermalComponentSchema(area="no", cluster_id="001")
+    )

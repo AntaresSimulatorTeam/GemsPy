@@ -19,7 +19,8 @@ from typing import Generic, List, Optional, TextIO, Type, TypeVar, Union, overlo
 from pydantic import Field, ValidationError, model_validator
 from yaml import safe_dump
 
-from gems_craft.utils import ModifiedBaseModel, load_yaml
+from gems_craft.utils import ModifiedBaseModel
+from gems_craft.yaml_loader import load_schema_yaml
 
 
 class PortConnectionsSchema(ModifiedBaseModel):
@@ -117,7 +118,7 @@ def load_input_system(
 ) -> SystemSchema:
     try:
         with input_study.open() as f:
-            system = schema.model_validate(load_yaml(f))
+            system = schema.model_validate(load_schema_yaml(f, schema))
     except ValidationError as e:
         raise ValueError(f"An error occurred during parsing: {e}")
     check_unique_component_ids(system)
@@ -131,8 +132,11 @@ def parse_yaml_system(input_study: TextIO, schema: Type[_S]) -> _S: ...
 def parse_yaml_system(
     input_study: TextIO, schema: Type[SystemSchema] = SystemSchema
 ) -> SystemSchema:
+    file_schema = SystemFileSchema[schema]  # type: ignore[valid-type]
     try:
-        system = SystemFileSchema[schema].model_validate(load_yaml(input_study)).system  # type: ignore[valid-type]
+        system = file_schema.model_validate(
+            load_schema_yaml(input_study, file_schema)
+        ).system
     except ValidationError as e:
         name = getattr(input_study, "name", "<string>")
         raise ValueError(f"Invalid system file {name}: {e}") from e
