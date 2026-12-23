@@ -20,10 +20,14 @@ major release.
 import importlib
 import warnings
 
-# Loaded before the function ``model`` is bound below: loading a submodule sets
-# the package attribute of the same name, so loading it later would replace the
-# function ``model`` by the module.
-importlib.import_module("gems_craft.model.model")
+# The submodules the former package loaded, so that they are attributes of the
+# package after `import gems_craft.model`, as before. Loaded before the function
+# ``model`` is bound below: loading a submodule sets the package attribute of
+# the same name, so loading ``model`` later would replace the function by the
+# module.
+for _submodule in ("common", "constraint", "model", "parameter", "port", "variable"):
+    importlib.import_module(f"gems_craft.model.{_submodule}")
+del _submodule
 
 from gems_craft.library import (  # noqa: E402
     Constraint,

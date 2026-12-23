@@ -74,6 +74,17 @@ def test_old_submodule_is_the_new_module(old: str, new: str) -> None:
 
 
 @pytest.mark.usefixtures("fresh_import")
+@pytest.mark.parametrize(
+    "name", ["common", "constraint", "parameter", "port", "variable"]
+)
+def test_old_package_import_gives_its_submodules_as_attributes(name: str) -> None:
+    # `import gems_craft.model` made these reachable as attributes before.
+    shim = _import_shim()
+
+    assert getattr(shim, name) is importlib.import_module(f"gems_craft.library.{name}")
+
+
+@pytest.mark.usefixtures("fresh_import")
 def test_model_stays_the_function_after_importing_the_model_module() -> None:
     shim = _import_shim()
     importlib.import_module("gems_craft.model.model")
