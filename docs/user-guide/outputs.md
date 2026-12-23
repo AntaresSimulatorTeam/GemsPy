@@ -38,7 +38,7 @@ The results are written to `my_run/simulation_table/` as they are solved, so
 the whole table is never held in memory, and `run()` returns the stored table.
 In sequential and parallel modes, the rows of each block are passed to the
 file of their scenario as soon as the block is solved: CSV appends them at
-once, Parquet buffers them and writes row groups of up to 64,000 rows, so
+once, Parquet buffers them and writes row groups of up to 1,048,576 rows, so
 about one row group of rows is held, and the memory of the solved problems is
 freed after each scenario. In frontal mode, the problem is solved once, then
 the rows of each scenario are built from the solution and written one scenario
@@ -116,9 +116,9 @@ simulation_table/
   scenarios of the run, whether there is a `scenario-common` file
   (`has_common`) and the column schema.
 - Every file has the same columns and types: `block`, `absolute_time_index`,
-  `block_time_index` and `scenario_index` are integers (empty for a missing
+  `block_time_index` and `scenario_index` are `UInt32` (empty for a missing
   dimension), `component`, `output` and `basis_status` are strings, `value` is
-  a float.
+  a float. DataFrames returned by GemsPy have the same types.
 - In CSV, only an empty cell is read as missing, so a label that is an empty
   string and a missing value both read back as `<NA>`. Parquet keeps them
   apart.
@@ -194,7 +194,7 @@ results.save(Path("copy_csv"), OutputFormat.CSV)
 
 `save()` writes the folder described above, from a table in memory or on disk.
 The folder is created if missing and must be empty otherwise. Parquet files are
-written with zstd compression (level 3) and row groups of 64,000 rows. If the
+written with zstd compression (level 3) and row groups of 1,048,576 rows. If the
 write fails or is interrupted, the files written so far are removed and the
 folder is left as it was, so `save()` can be retried with the same path; a run
 given an `output_dir`, by contrast, keeps its partial files (see above).

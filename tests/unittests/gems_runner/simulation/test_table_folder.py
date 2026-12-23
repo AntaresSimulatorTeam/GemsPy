@@ -13,6 +13,7 @@ from typing import Any, Dict, Tuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from test_simulation_table_read_api import (
@@ -92,6 +93,22 @@ def test_open_reads_back_the_same_rows_and_dtypes(
     assert reopened.table_id == "run"
     assert reopened.scenarios == [0, 1]
     assert reopened.path == tmp_path / "table"
+
+
+def test_parquet_files_hold_the_indices_as_uint32(tmp_path: Path) -> None:
+    folder = _table().save(tmp_path / "table")
+
+    index_columns = [
+        "block",
+        "absolute_time_index",
+        "block_time_index",
+        "scenario_index",
+    ]
+    files = sorted(folder.glob("*.parquet"))
+    assert [f.stem for f in files] == ["scenario-0", "scenario-1", "scenario-common"]
+    for file in files:
+        values = pq.read_table(file, columns=index_columns)
+        assert [column.type for column in values.columns] == [pa.uint32()] * 4
 
 
 def test_csv_empty_cells_read_back_as_missing_values(tmp_path: Path) -> None:

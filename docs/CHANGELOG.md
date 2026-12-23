@@ -11,6 +11,13 @@ All notable changes to GemsPy are documented here.
   (`DisplayPriority` enum).
 
 ### Changed
+- **Breaking** - the index columns of the simulation table (`block`,
+  `absolute_time_index`, `block_time_index`, `scenario_index`) are `UInt32`
+  instead of `Int64`, in files and DataFrames, to conform to the
+  GEMS-ViewsBuilder schema. `SimulationTable.open()` refuses folders written by
+  0.4.0: run the study again.
+- Parquet row groups of the simulation table hold up to 1,048,576 rows instead
+  of 64,000, as in Antares Simulator.
 - Xpress now receives the problem in memory through linopy's direct API, like
   HiGHS and Gurobi, instead of through an LP file.
 - **Breaking** - time shifts, time indices and time sum bounds only accept
