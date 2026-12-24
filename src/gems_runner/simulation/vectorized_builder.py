@@ -284,21 +284,21 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         """Sum of *operand* read at ``t + shift`` for every shift of *shifts*,
         times *weight* if given.
 
-        All the shifts are read at once: adding them one by one would copy the
-        terms accumulated so far at each step.
+        For a linear expression, all the shifts are read at once: adding them one
+        by one would copy the terms accumulated so far at each step.
         """
-        T = self.block_length
-        t = xr.DataArray(np.arange(T), dims="time")
-        indexer = (t + shifts) % T
-
         if isinstance(operand, xr.DataArray):
-            shifted = operand.isel(time=indexer).transpose(*operand.dims, ...)
-            if weight is not None:
-                shifted = shifted * weight
-            # skipna=False: a missing value propagates, as with ``+``.
-            total = shifted.sum(_SHIFT_DIM, skipna=False)
-            return total.assign_coords(time=list(range(T)))
+            # One by one: at once, it would hold every shift in memory.
+            total: Any = None
+            for i, shift in enumerate(shifts.values):
+                shifted = self._apply_time_shift(operand, int(shift))
+                if weight is not None:
+                    shifted = shifted * weight.isel({_SHIFT_DIM: i})
+                total = shifted if total is None else total + shifted
+            return total
 
+        T = self.block_length
+        indexer = (xr.DataArray(np.arange(T), dims="time") + shifts) % T
         # linopy orders the dimensions, hence the constraints, as the coordinates.
         # Same order as _take_time(): time is last, unless *operand* is a variable.
         coords = {d: operand.coords[d] for d in operand.dims if d != "_term"}

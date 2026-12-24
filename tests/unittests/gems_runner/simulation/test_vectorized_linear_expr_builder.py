@@ -17,6 +17,8 @@ Covers every overridden method, all error paths, boundary conditions, and the
 linopy-specific operand-swap quirk in addition.
 """
 
+import tracemalloc
+
 import linopy
 import numpy as np
 import pandas as pd
@@ -985,6 +987,27 @@ def test_time_sum_equals_the_sum_of_the_shifts(
         )
     actual = _evaluate(result, values)
     xr.testing.assert_allclose(actual, expected.transpose(*actual.dims))
+
+
+def test_time_sum_of_a_parameter_does_not_hold_every_shift_in_memory() -> None:
+    T = 2000
+    p = xr.DataArray(np.ones(T), dims="time", coords={"time": range(T)})
+    builder = VectorizedLinearExprBuilder(
+        model_id="m",
+        linopy_vars={},
+        param_arrays={("m", "p"): p},
+        port_arrays={},
+        block_length=T,
+    )
+    tracemalloc.start()
+    try:
+        result = visit(param("p").time_sum(-199, 0), builder)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    np.testing.assert_array_equal(result, 200.0)  # type: ignore[arg-type]
+    assert peak < 200 * p.nbytes / 2
 
 
 def test_addition_mixing_linear_and_constant_operands(
