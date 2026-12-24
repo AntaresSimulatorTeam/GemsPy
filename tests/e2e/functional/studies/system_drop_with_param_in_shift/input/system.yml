@@ -43,7 +43,6 @@
 
 system:
   id: system_drop_with_param_in_shift
-  model_libraries: simple_models
   components:
     - id: bus
       model: simple_models.bus

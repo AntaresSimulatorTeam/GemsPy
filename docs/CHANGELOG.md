@@ -41,6 +41,11 @@ All notable changes to GemsPy are documented here.
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
 
+### Removed
+- **Breaking** - the `model-libraries` field of `system` in system files, which
+  GemsPy never used; a system file that still has it is rejected. Libraries are
+  still read from the `input/model-libraries/` folder.
+
 ### Fixed
 - `x[d]` with `d` varying per component or per scenario read `x` at the
   first value of `d` only.

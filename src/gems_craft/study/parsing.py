@@ -87,7 +87,6 @@ class ComponentSchema(ModifiedBaseModel):
 
 class SystemSchema(ModifiedBaseModel):
     id: Optional[str] = None
-    model_libraries: Optional[str] = None  # Parsed but unused for now
     components: List[ComponentSchema] = Field(default_factory=list)
     connections: Optional[List[PortConnectionsSchema]] = None
 

@@ -36,7 +36,6 @@
 #   G_2: 2 steps × 50 × cost_50  =  5000
 #   Total                         = 12250
 system:
-  model-libraries: basic
   components:
     - id: N
       model: basic.node

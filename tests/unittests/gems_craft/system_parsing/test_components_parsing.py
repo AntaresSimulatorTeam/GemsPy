@@ -428,14 +428,24 @@ connections:
 
 
 def test_parse_yaml_system_lists_all_keys_outside_system() -> None:
-    system = "system:\n  id: s\nconnections: []\nmodel-libraries: lib\n"
+    system = "system:\n  id: s\nconnections: []\ncomponents: []\n"
 
     with pytest.raises(ValueError) as error:
         parse_yaml_system(io.StringIO(system))
     message = str(error.value)
     assert "2 validation errors" in message
     assert "\nconnections\n" in message
-    assert "\nmodel-libraries\n" in message
+    assert "\ncomponents\n" in message
+
+
+@pytest.mark.parametrize("key", ["model-libraries", "model_libraries"])
+def test_parse_yaml_system_rejects_model_libraries(key: str) -> None:
+    system = f"system:\n  id: s\n  {key}: basic\n  components: []\n"
+
+    with pytest.raises(
+        ValueError, match=rf"system\.{key}\n\s+Extra inputs are not permitted"
+    ):
+        parse_yaml_system(io.StringIO(system))
 
 
 def test_parse_yaml_system_without_system_key_raises() -> None:
