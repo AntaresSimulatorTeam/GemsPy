@@ -40,6 +40,13 @@ All notable changes to GemsPy are documented here.
 - **Breaking** - `parse_yaml_system` now raises `ValueError` (wrapping
   pydantic's `ValidationError`) on invalid input, like `parse_yaml_library`.
   Code catching `ValidationError` from it must catch `ValueError` instead.
+- **Performance** - the optimization problem is built faster, with the same
+  matrix as before. A block reads only the scenarios it solves from a data
+  series, instead of converting the whole file for each parameter of each
+  component. Time sums (`sum(t-d+1 .. t, x)`) and long additions are built at
+  once instead of term by term. Duals, reduced costs and bounds are collected
+  only if an extra output uses them, and a data series used by several
+  parameters is read from disk once.
 
 ### Fixed
 - `x[d]` with `d` varying per component or per scenario read `x` at the

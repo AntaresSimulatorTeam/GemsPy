@@ -58,7 +58,11 @@ from gems_runner.simulation.linearize import (
     _linopy_add,
 )
 from gems_runner.simulation.time_block import TimeBlock
-from gems_runner.simulation.vectorized_builder import ShiftValidityVisitor, _and_mask
+from gems_runner.simulation.vectorized_builder import (
+    ShiftValidityVisitor,
+    _and_mask,
+    merge_into_term,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -291,26 +295,12 @@ def _sparse_gather(
     )
     merged = xr.Dataset(
         {
-            "vars": _merge_rank_into_term(data.vars.where(valid, -1)),
-            "coeffs": _merge_rank_into_term(data.coeffs.where(valid, 0.0)),
+            "vars": merge_into_term(data.vars.where(valid, -1), "_rank"),
+            "coeffs": merge_into_term(data.coeffs.where(valid, 0.0), "_rank"),
             "const": data.const.where(valid, 0.0).sum("_rank"),
         }
     ).assign_coords(component=comp_ids)
     return linopy.LinearExpression(merged, expr_master.model)
-
-
-def _merge_rank_into_term(da: xr.DataArray) -> xr.DataArray:
-    """Flatten the ``(_rank, _term)`` dims of *da* into a single ``_term`` dim."""
-    da = da.transpose(..., "_rank", "_term")
-    return xr.DataArray(
-        da.values.reshape(*da.shape[:-2], -1),
-        dims=da.dims[:-2] + ("_term",),
-        coords={
-            k: v
-            for k, v in da.coords.items()
-            if "_rank" not in v.dims and "_term" not in v.dims
-        },
-    )
 
 
 def _build_slave_port_array(
@@ -533,6 +523,16 @@ class OptimizationProblem:
         lv = self._linopy_vars.get((model_id, var_name))
         return lv.labels if lv is not None else None
 
+    @functools.cached_property
+    def _group_variables(self) -> Dict[Tuple[str, str], List[linopy.Variable]]:
+        """The really-registered Variables of each (model_id, var_name): one, or
+        one per relaxed/exact strategy group."""
+        by_name: Dict[Tuple[str, str], Dict[str, linopy.Variable]] = defaultdict(dict)
+        for (m, vn, _c), variable in self._linopy_vars_by_component.items():
+            # dedupe: components in one group share a Variable
+            by_name[(m, vn)][variable.name] = variable
+        return {key: list(variables.values()) for key, variables in by_name.items()}
+
     def _reassemble_variable_attr(
         self, model_id: str, var_name: str, attr: str
     ) -> Optional[xr.DataArray]:
@@ -550,13 +550,7 @@ class OptimizationProblem:
         per-component Variables (``_linopy_vars_by_component``) and reassembles
         them.
         """
-        by_name: Dict[str, linopy.Variable] = {}
-        for (m, vn, _c), variable in self._linopy_vars_by_component.items():
-            if (m, vn) == (model_id, var_name):
-                by_name[variable.name] = (
-                    variable  # dedupe: components in one group share a Variable
-                )
-        group_vars = list(by_name.values())
+        group_vars = self._group_variables.get((model_id, var_name))
         if not group_vars:
             return None
         if len(group_vars) == 1:
@@ -766,7 +760,8 @@ class _OptimizationProblemBuilder:
         S = len(self.scenario_ids)
         C = len(components)
         comp_ids = [c.id for c in components]
-        abs_timesteps = self.block.timesteps  # mapping: block_t → abs_t
+        # Mapping block_t → abs_t, an array so that it is converted only once.
+        abs_timesteps = np.asarray(self.block.timesteps)
 
         for param in model.parameters.values():
             use_time = param.structure.time
@@ -895,6 +890,8 @@ class _OptimizationProblemBuilder:
         own components — otherwise a component-varying parameter's full-model
         array gets force-broadcast into the (smaller) group's shape and fails.
         """
+        if len(comp_ids) == len(self.study.model_components[model_id]):
+            return self.param_arrays  # all the components, in the same order
         return {
             key: arr.sel(component=comp_ids) if key[0] == model_id else arr
             for key, arr in self.param_arrays.items()

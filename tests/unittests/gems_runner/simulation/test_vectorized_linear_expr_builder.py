@@ -920,3 +920,90 @@ def test_invalid_time_shift_raises(
     builder = _builder_with_index(comp_time_var, param_da, index)
     with pytest.raises(ValueError, match=message):
         visit(param("p").shift(param("d")), builder)
+
+
+# ---------------------------------------------------------------------------
+# Time sums and additions built at once: same result as term by term
+# ---------------------------------------------------------------------------
+
+
+def _evaluate(expr: object, values: xr.DataArray) -> xr.DataArray:
+    """Value of a linear expression when variable number i takes values[i]."""
+    if isinstance(expr, xr.DataArray):
+        return expr
+    taken = xr.where(expr.vars >= 0, values.isel(v=expr.vars.clip(min=0)), 0.0)  # type: ignore[attr-defined]
+    return (expr.coeffs.fillna(0) * taken).sum("_term") + expr.const  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("bounds_dims", [(), ("component",), ("scenario",)])
+@pytest.mark.parametrize("operand", ["variable", "expression", "parameter"])
+def test_time_sum_equals_the_sum_of_the_shifts(
+    lp_model: linopy.Model, operand: str, bounds_dims: tuple
+) -> None:
+    T, components = 5, ["c1", "c2", "c3"]
+    x = lp_model.add_variables(
+        coords=[pd.Index(components, name="component"), pd.RangeIndex(T, name="time")],
+        name="x",
+    )
+    rng = np.random.default_rng(0)
+    p = xr.DataArray(
+        rng.uniform(size=(3, T)),
+        dims=["component", "time"],
+        coords={"component": components, "time": range(T)},
+    )
+    # 7 > T: the sum wraps more than once around the block; 0: empty sum.
+    lengths = {
+        (): xr.DataArray(3.0),
+        ("component",): xr.DataArray(
+            [2.0, 7.0, 0.0], dims="component", coords={"component": components}
+        ),
+        ("scenario",): xr.DataArray(
+            [1.0, 4.0], dims="scenario", coords={"scenario": [0, 1]}
+        ),
+    }[bounds_dims]
+    builder = VectorizedLinearExprBuilder(
+        model_id="m",
+        linopy_vars={("m", "x"): x},
+        param_arrays={("m", "p"): p, ("m", "d"): lengths},
+        port_arrays={},
+        block_length=T,
+    )
+    node: ExpressionNode = {
+        "variable": var("x"),
+        "expression": param("p") * var("x") + param("p"),
+        "parameter": param("p"),
+    }[operand]
+
+    result = visit(node.time_sum(-param("d") + 1, literal(0)), builder)
+
+    values = xr.DataArray(rng.uniform(size=3 * T), dims="v")
+    summand = _evaluate(1 * visit(node, builder), values)  # type: ignore[operator]
+    expected: xr.DataArray = xr.DataArray(0.0)
+    for back in range(int(lengths.max())):
+        expected = expected + summand.roll(time=back, roll_coords=False).where(
+            lengths > back, 0.0
+        )
+    actual = _evaluate(result, values)
+    xr.testing.assert_allclose(actual, expected.transpose(*actual.dims))
+
+
+def test_addition_mixing_linear_and_constant_operands(
+    comp_time_var: linopy.Variable, param_da: xr.DataArray
+) -> None:
+    builder = VectorizedLinearExprBuilder(
+        model_id="m",
+        linopy_vars={("m", "x"): comp_time_var},
+        param_arrays={("m", "p"): param_da},
+        port_arrays={},
+        block_length=3,
+    )
+    x, p = var("x"), param("p")
+
+    result = visit(p + x + 2 * x + p * x + p + 1 - x, builder)
+
+    values = xr.DataArray(np.arange(1.0, 7.0), dims="v")
+    solution = values.isel(v=comp_time_var.labels)
+    expected = param_da + (2 + param_da) * solution + param_da + 1
+    np.testing.assert_allclose(
+        _evaluate(result, values).transpose("component", "time"), expected
+    )

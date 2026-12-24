@@ -489,7 +489,7 @@ class SimulationTable:
 
 
 from gems_craft.expression.visitor import visit
-from gems_runner.simulation.extra_output import VectorizedExtraOutputBuilder
+from gems_runner.simulation.extra_output import LazyArrays, VectorizedExtraOutputBuilder
 from gems_runner.simulation.optimization import OptimizationProblem, build_port_arrays
 
 
@@ -637,20 +637,28 @@ class SimulationTableBuilder:
     def _collect_vars_outputs(
         self, problem: OptimizationProblem
     ) -> List[Tuple[str, xr.DataArray]]:
-        arrays: List[Tuple[str, xr.DataArray]] = []
-        solution = problem.linopy_model.solution
-        if solution is None:
-            return arrays
+        return [
+            (var_name, solution)
+            for (_, var_name), solution in self._collect_solutions(problem).items()
+        ]
 
+    @staticmethod
+    def _collect_solutions(
+        problem: OptimizationProblem,
+    ) -> Dict[Tuple[str, str], xr.DataArray]:
+        """Solved values keyed by (model_key, var_name), in the component order
+        of the model.
+
+        They are read variable by variable: ``linopy_model.solution`` would
+        extend each variable to the components of all the models."""
+        solutions: Dict[Tuple[str, str], xr.DataArray] = {}
         for (mk, var_name), lv in problem._linopy_vars.items():
             sol_da = problem.get_variable_solution(mk, var_name)
             if sol_da is None:
                 continue
-
             own_components = list(lv.coords["component"].values)
-            arrays.append((var_name, sol_da.sel(component=own_components)))
-
-        return arrays
+            solutions[(mk, var_name)] = sol_da.sel(component=own_components)
+        return solutions
 
     # -------------------------------------------------------------------------
     # Extra outputs
@@ -661,21 +669,16 @@ class SimulationTableBuilder:
     ) -> List[Tuple[str, xr.DataArray]]:
         arrays: List[Tuple[str, xr.DataArray]] = []
 
-        var_solution_arrays: Dict[Tuple[str, str], xr.DataArray] = {}
-        if problem.linopy_model.solution is not None:
-            for (mk, vname), lv in problem._linopy_vars.items():
-                sol_da = problem.get_variable_solution(mk, vname)
-                if sol_da is None:
-                    continue
-                if "component" in sol_da.dims:
-                    own_components = list(lv.coords["component"].values)
-                    sol_da = sol_da.sel(component=own_components)
-                var_solution_arrays[(mk, vname)] = sol_da
-
-        constraint_dual_arrays = self._collect_constraint_duals(problem)
-        var_reduced_cost_arrays = self._collect_reduced_costs(problem)
-        var_lower_bound_arrays = self._collect_lower_bounds(problem)
-        var_upper_bound_arrays = self._collect_upper_bounds(problem)
+        # Collected on first use only (see LazyArrays).
+        var_solution_arrays = LazyArrays(lambda: self._collect_solutions(problem))
+        constraint_dual_arrays = LazyArrays(
+            lambda: self._collect_constraint_duals(problem)
+        )
+        var_reduced_cost_arrays = LazyArrays(
+            lambda: self._collect_reduced_costs(problem)
+        )
+        var_lower_bound_arrays = LazyArrays(lambda: self._collect_lower_bounds(problem))
+        var_upper_bound_arrays = LazyArrays(lambda: self._collect_upper_bounds(problem))
 
         for mk, components in problem.study.model_components.items():
             model = problem.study.models[mk]
@@ -733,7 +736,9 @@ class SimulationTableBuilder:
         problem: OptimizationProblem,
     ) -> Dict[Tuple[str, str], xr.DataArray]:
         """Return constraint shadow prices keyed by (model_key, constraint_name)."""
-        dual_dataset = problem.linopy_model.dual
+        # Read constraint by constraint: ``linopy_model.dual`` would extend each
+        # one to the components of all the models.
+        constraints = problem.linopy_model.constraints
         result: Dict[Tuple[str, str], xr.DataArray] = {}
         for mk, components in problem.study.model_components.items():
             model = problem.study.models[mk]
@@ -743,15 +748,11 @@ class SimulationTableBuilder:
             for cname in all_constraints:
                 safe = cname.replace(" ", "_").replace("-", "_")
                 dual_val: xr.DataArray = xr.DataArray(0.0)
-                eq_name = f"{prefix}__{safe}__eq"
-                lb_name = f"{prefix}__{safe}__lb"
-                ub_name = f"{prefix}__{safe}__ub"
-                if eq_name in dual_dataset:
-                    dual_val = dual_val + dual_dataset[eq_name]  # type: ignore[operator]
-                if lb_name in dual_dataset:
-                    dual_val = dual_val + dual_dataset[lb_name]  # type: ignore[operator]
-                if ub_name in dual_dataset:
-                    dual_val = dual_val + dual_dataset[ub_name]  # type: ignore[operator]
+                for side in ("eq", "lb", "ub"):
+                    name = f"{prefix}__{safe}__{side}"
+                    # A solver gives no dual for a problem with integers.
+                    if name in constraints and hasattr(constraints[name], "dual"):
+                        dual_val = dual_val + constraints[name].dual
                 if "component" in dual_val.dims:
                     dual_val = dual_val.sel(component=own_components)
                 result[(mk, cname)] = dual_val
@@ -882,19 +883,19 @@ class SimulationTableBuilder:
         comp_vals: List[Any] = list(da.coords["component"].values)
         n_c, n_t, n_s = da.shape
 
-        ci = np.repeat(np.arange(n_c), n_t * n_s)
         ti = np.tile(np.repeat(np.arange(n_t), n_s), n_c)
         raw_si = (
             scenario_ids_remap if scenario_ids_remap is not None else list(range(n_s))
         )
         si = np.tile(raw_si, n_c * n_t)
+        labels = np.array(
+            [str(c) if c is not None else None for c in comp_vals], dtype=object
+        )
 
         return pd.DataFrame(
             {
                 SimulationColumns.BLOCK.value: block,
-                SimulationColumns.COMPONENT.value: [
-                    str(c) if c is not None else None for c in np.array(comp_vals)[ci]
-                ],
+                SimulationColumns.COMPONENT.value: np.repeat(labels, n_t * n_s),
                 SimulationColumns.OUTPUT.value: output_name,
                 SimulationColumns.ABSOLUTE_TIME_INDEX.value: (
                     (abs_offset + ti) if has_time else None

@@ -150,13 +150,17 @@ class System:
     id: str
     _components: Dict[str, Component] = field(init=False, default_factory=dict)
     _connections: List[PortsConnection] = field(init=False, default_factory=list)
+    # The model object of each model id, kept so that adding a component does
+    # not go through all the others.
+    _models: Dict[str, Model] = field(
+        init=False, default_factory=dict, repr=False, compare=False
+    )
 
     def _check_model_id_unique(self, model: Model) -> None:
-        for existing in self.all_components:
-            if existing.model is not model and existing.model.id == model.id:
-                raise ValueError(
-                    f"Model id '{model.id}' is already used by a different model object in this system."
-                )
+        if self._models.setdefault(model.id, model) is not model:
+            raise ValueError(
+                f"Model id '{model.id}' is already used by a different model object in this system."
+            )
 
     def add_component(self, component: Component) -> None:
         require_not_none(component)

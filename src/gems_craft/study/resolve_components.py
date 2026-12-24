@@ -9,8 +9,11 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
+import functools
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
+
+import pandas as pd
 
 from gems_craft.model.library import Library
 from gems_craft.study import (
@@ -137,6 +140,8 @@ def build_data_base(
     to data-series column indices at use time.
     """
     database = DataBase(scenario_builder=scenario_builder)
+    # Parameters often share a data series: each file is read once.
+    load_series = functools.cache(load_ts_from_file)
     for comp in input_system.components:
         for param in comp.parameters or []:
             group = param.scenario_group or comp.scenario_group
@@ -145,6 +150,7 @@ def build_data_base(
                 param.scenario_dependent,
                 param.value,
                 timeseries_dir,
+                load_series,
             )
             database.add_data(
                 comp.id,
@@ -162,9 +168,12 @@ def _build_data(
     scenario_dependent: bool,
     param_value: Union[float, str],
     timeseries_dir: Optional[Path],
+    load_series: Callable[
+        [Optional[str], Optional[Path]], pd.DataFrame
+    ] = load_ts_from_file,
 ) -> AbstractDataStructure:
     if isinstance(param_value, str):
-        ts_data = load_ts_from_file(param_value, timeseries_dir)
+        ts_data = load_series(param_value, timeseries_dir)
         if time_dependent and scenario_dependent:
             return TimeScenarioSeriesData(ts_data)
         elif time_dependent:

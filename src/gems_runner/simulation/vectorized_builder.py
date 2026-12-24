@@ -113,6 +113,25 @@ def _linopy_add(a: VectorizedExpr, b: VectorizedExpr) -> VectorizedExpr:
     return a + b  # type: ignore[operator]
 
 
+_SHIFT_DIM = "_shift"
+"""Temporary dimension holding the shifts of a time sum, summed over."""
+
+
+def merge_into_term(da: xr.DataArray, dim: str) -> xr.DataArray:
+    """Flatten *dim* and ``_term``, the terms of a linopy expression, into a
+    single ``_term`` dimension: the expression is then summed over *dim*."""
+    da = da.transpose(..., dim, "_term")
+    return xr.DataArray(
+        da.values.reshape(*da.shape[:-2], -1),
+        dims=da.dims[:-2] + ("_term",),
+        coords={
+            k: v
+            for k, v in da.coords.items()
+            if dim not in v.dims and "_term" not in v.dims
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # Abstract base class
 # ---------------------------------------------------------------------------
@@ -246,16 +265,63 @@ class VectorizedBuilderBase(ExpressionVisitor[VectorizedExpr], Generic[T_expr]):
         if last < first:  # empty sum
             return operand * 0.0  # type: ignore[operator,return-value]
 
-        acc: Optional[Any] = None
-        for shift in range(first, last + 1):
-            shifted = self._apply_time_shift(operand, shift)
-            if varying:
-                # 1 where shift is within the bounds of the component and scenario.
-                shifted = shifted * ((from_int <= shift) & (to_int >= shift)).astype(
-                    float
-                )
-            acc = shifted if acc is None else _linopy_add(acc, shifted)
-        return acc  # type: ignore[return-value]
+        shifts = xr.DataArray(np.arange(first, last + 1), dims=_SHIFT_DIM)
+        # 1 where the shift is within the bounds of the component and scenario.
+        weight = (
+            ((from_int <= shifts) & (to_int >= shifts)).astype(float)
+            if varying
+            else None
+        )
+        if not self._has_dim(operand, "time"):
+            # The same value at every shift: multiply by their number.
+            count = shifts.size if weight is None else weight.sum(_SHIFT_DIM)
+            return operand * count  # type: ignore[operator,return-value]
+        return self._sum_time_shifts(operand, shifts, weight)
+
+    def _sum_time_shifts(
+        self, operand: Any, shifts: xr.DataArray, weight: Optional[xr.DataArray]
+    ) -> Any:
+        """Sum of *operand* read at ``t + shift`` for every shift of *shifts*,
+        times *weight* if given.
+
+        All the shifts are read at once: adding them one by one would copy the
+        terms accumulated so far at each step.
+        """
+        T = self.block_length
+        t = xr.DataArray(np.arange(T), dims="time")
+        indexer = (t + shifts) % T
+
+        if isinstance(operand, xr.DataArray):
+            shifted = operand.isel(time=indexer).transpose(*operand.dims, ...)
+            if weight is not None:
+                shifted = shifted * weight
+            # skipna=False: a missing value propagates, as with ``+``.
+            total = shifted.sum(_SHIFT_DIM, skipna=False)
+            return total.assign_coords(time=list(range(T)))
+
+        # linopy orders the dimensions, hence the constraints, as the coordinates.
+        # Same order as _take_time(): time is last, unless *operand* is a variable.
+        coords = {d: operand.coords[d] for d in operand.dims if d != "_term"}
+        if isinstance(operand, linopy.Variable):
+            operand = operand.to_linexpr()
+        else:
+            coords["time"] = coords.pop("time")
+        data = operand.data.isel(time=indexer)
+        coeffs, const = data.coeffs, data.const
+        if weight is not None:
+            coeffs, const = coeffs * weight, const * weight
+            for dim in weight.dims:  # e.g. bounds varying per scenario only
+                if dim != _SHIFT_DIM:
+                    coords.setdefault(dim, weight.coords[dim])
+        summed = xr.Dataset(
+            {
+                "coeffs": merge_into_term(coeffs, _SHIFT_DIM).variable,
+                "vars": merge_into_term(data.vars, _SHIFT_DIM).variable,
+                "const": const.sum(_SHIFT_DIM).variable,
+            },
+            coords=coords,
+        )
+        return linopy.LinearExpression(summed, operand.model)
 
     def _time_sum_bound(self, bound: ExpressionNode, t: xr.DataArray) -> xr.DataArray:
         """Time index of a time sum bound at the time steps *t*: ``t + offset``

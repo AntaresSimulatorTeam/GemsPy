@@ -360,7 +360,7 @@ class SimulationSession:
         independently.
         """
         carry_over: Dict[Tuple[str, str], xr.DataArray] = {}
-        if length <= 0 or problem.linopy_model.solution is None:
+        if length <= 0:
             return carry_over
         for (model, var_name), linopy_var in problem._linopy_vars.items():
             if "time" in linopy_var.dims:

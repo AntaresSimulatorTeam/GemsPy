@@ -12,6 +12,7 @@
 """Unit tests for gems_craft.study.data — data structures, converters, and DataBase."""
 
 import io
+import itertools
 from pathlib import Path
 from typing import Optional
 
@@ -434,3 +435,64 @@ def test_database_one_missing_time_series_for_many_scenarios() -> None:
         "scenarios 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, … (500 scenarios): "
         "time series 9 does not exist in 'data'"
     ) in str(error.value)
+
+
+# ---------------------------------------------------------------------------
+# Reads of large data series
+# ---------------------------------------------------------------------------
+
+
+def test_time_scenario_series_reads_only_the_requested_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read must not convert the whole data: it is done for each parameter of
+    each component and block."""
+    frame = pd.DataFrame({s: [10.0 * s + t for t in range(4)] for s in range(5)})
+    data = TimeScenarioSeriesData(frame)
+
+    def fail(_: pd.DataFrame) -> None:
+        raise AssertionError("the whole data was converted")
+
+    monkeypatch.setattr(pd.DataFrame, "values", property(fail))
+    values = data.get_value([1, 3], np.array([4, 0, 4]))
+
+    np.testing.assert_array_equal(values, [[41, 1, 41], [43, 3, 43]])
+
+
+def test_time_scenario_series_accepts_an_array_of_time_steps() -> None:
+    data = TimeScenarioSeriesData(pd.DataFrame([[1.0, 2.0], [3.0, 4.0]]))
+    np.testing.assert_array_equal(
+        data.get_value(np.array([1]), np.array([0, 1])), [[3.0, 4.0]]
+    )
+
+
+def test_build_data_base_reads_a_shared_series_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "shared.tsv").write_text("1.5\n2.5\n")
+    parameter = """
+        - id: {id}
+          time-dependent: true
+          scenario-dependent: false
+          value: shared"""
+    components = "".join(
+        f"\n    - id: {c}\n      model: lib.m\n      parameters:"
+        + "".join(parameter.format(id=p) for p in ("p", "q"))
+        for c in ("a", "b")
+    )
+    system = parse_yaml_system(
+        io.StringIO(f"system:\n  id: s\n  components:{components}\n")
+    )
+    reads = []
+    read_csv = pd.read_csv
+    monkeypatch.setattr(
+        pd, "read_csv", lambda *a, **k: reads.append(a) or read_csv(*a, **k)
+    )
+
+    database = build_data_base(system, tmp_path)
+
+    assert len(reads) == 1
+    for component, param in itertools.product("ab", "pq"):
+        np.testing.assert_array_equal(
+            database.get_values(component, param, [0, 1], None), [1.5, 2.5]
+        )

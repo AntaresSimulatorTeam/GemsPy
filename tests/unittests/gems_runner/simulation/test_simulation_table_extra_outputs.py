@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MPL-2.0
 
 import pytest
+import xarray as xr
 
+from gems_runner.simulation.extra_output import LazyArrays
 from gems_runner.simulation.simulation_table import SimulationTableBuilder
 
 
@@ -380,3 +382,20 @@ def test_extra_output_comparison() -> None:
     le = df.component("comp_1").output("le").value(time_index=0, scenario_index=0)
     assert ge == pytest.approx(1.0)
     assert le == pytest.approx(0.0)
+
+
+def test_lazy_arrays_are_loaded_once_on_first_access() -> None:
+    loads = []
+
+    def load() -> dict:
+        loads.append(1)
+        return {("m", "x"): xr.DataArray(2.0)}
+
+    arrays = LazyArrays(load)
+    assert not loads
+
+    assert ("m", "x") in arrays
+    assert ("m", "y") not in arrays
+    assert float(arrays[("m", "x")]) == 2.0
+    assert list(arrays) == [("m", "x")] and len(arrays) == 1
+    assert len(loads) == 1

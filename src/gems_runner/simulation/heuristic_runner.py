@@ -98,7 +98,7 @@ def _resolve_input_for_heuristic(
     access = input_config.type
 
     if access == ModelElementAccessType.VARIABLE_SOLUTION:
-        if problem.linopy_model.solution is None:
+        if problem.status != "ok":
             raise RuntimeError("Problem must be solved before applying heuristics.")
         sol_da = problem.get_variable_solution(model_id, name)
         if sol_da is None:

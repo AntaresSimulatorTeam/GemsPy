@@ -21,6 +21,11 @@ if TYPE_CHECKING:
     from gems_craft.study.scenario_builder import ScenarioBuilder
 
 
+Timesteps = Union[List[int], np.ndarray]
+"""Absolute time steps. Pass an array rather than a list when reading many
+series: the list would be converted on every read."""
+
+
 @dataclass(frozen=True)
 class TimeScenarioIndex:
     time: int
@@ -42,7 +47,7 @@ class AbstractDataStructure(ABC):
     @abstractmethod
     def get_value(
         self,
-        timestep: Optional[List[int]],
+        timestep: Optional[Timesteps],
         scenario: Optional[np.ndarray],
     ) -> Union[float, np.ndarray]:
         raise NotImplementedError()
@@ -64,7 +69,7 @@ class ConstantData(AbstractDataStructure):
 
     def get_value(
         self,
-        timestep: Optional[List[int]],
+        timestep: Optional[Timesteps],
         scenario: Optional[np.ndarray],
     ) -> float:
         return self.value
@@ -83,7 +88,7 @@ class TimeSeriesData(AbstractDataStructure):
 
     def get_value(
         self,
-        timestep: Optional[List[int]],
+        timestep: Optional[Timesteps],
         scenario: Optional[np.ndarray],
     ) -> np.ndarray:
         if timestep is None:
@@ -112,7 +117,7 @@ class ScenarioSeriesData(AbstractDataStructure):
 
     def get_value(
         self,
-        timestep: Optional[List[int]],
+        timestep: Optional[Timesteps],
         scenario: Optional[np.ndarray],
     ) -> np.ndarray:
         if scenario is None:
@@ -141,14 +146,17 @@ class TimeScenarioSeriesData(AbstractDataStructure):
 
     def get_value(
         self,
-        timestep: Optional[List[int]],
+        timestep: Optional[Timesteps],
         scenario: Optional[np.ndarray],
     ) -> np.ndarray:
         if timestep is None:
             raise KeyError("Time scenario data requires a time index.")
         if scenario is None:
             raise KeyError("Time scenario data requires a scenario index.")
-        return self.time_scenario_series.values[np.ix_(np.asarray(timestep), scenario)]
+        # Columns first: pandas keeps each column read from a file in its own
+        # block, so ``.values`` would copy the whole data on every read.
+        columns = self.time_scenario_series.take(scenario, axis=1)
+        return columns.to_numpy()[np.asarray(timestep)]
 
     def column_count(self) -> int:
         return self.time_scenario_series.shape[1]
@@ -251,7 +259,7 @@ class DataBase:
         self,
         component_id: str,
         parameter_name: str,
-        timesteps: Optional[List[int]],
+        timesteps: Optional[Timesteps],
         mc_scenarios: Optional[List[int]],
     ) -> Union[float, np.ndarray]:
         """Return parameter data for all requested timesteps and MC scenarios.

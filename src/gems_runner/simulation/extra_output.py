@@ -25,8 +25,9 @@ Port arrays for ``sum_connections`` support are built by calling
 :class:`VectorizedExtraOutputBuilder` factory.
 """
 
+import functools
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple, cast
+from typing import Callable, Dict, Iterator, Mapping, Optional, Tuple, cast
 
 import numpy as np
 import xarray as xr
@@ -86,6 +87,29 @@ class ExtraOutput:
         return f"{self._name} : {self._data!r} {'(ignored)' if self.ignore else ''}"
 
 
+class LazyArrays(Mapping[Tuple[str, str], xr.DataArray]):
+    """Arrays computed by *load* on first access only: duals, reduced costs and
+    bounds are costly to collect, and most extra outputs use none of them."""
+
+    def __init__(
+        self, load: Callable[[], Mapping[Tuple[str, str], xr.DataArray]]
+    ) -> None:
+        self._load = load
+
+    @functools.cached_property
+    def _arrays(self) -> Mapping[Tuple[str, str], xr.DataArray]:
+        return self._load()
+
+    def __getitem__(self, key: Tuple[str, str]) -> xr.DataArray:
+        return self._arrays[key]
+
+    def __iter__(self) -> Iterator[Tuple[str, str]]:
+        return iter(self._arrays)
+
+    def __len__(self) -> int:
+        return len(self._arrays)
+
+
 @dataclass(kw_only=True)
 class VectorizedExtraOutputBuilder(VectorizedBuilderBase[xr.DataArray]):
     """
@@ -127,17 +151,17 @@ class VectorizedExtraOutputBuilder(VectorizedBuilderBase[xr.DataArray]):
         Number of time steps in the current time block.
     """
 
-    var_solution_arrays: Dict[Tuple[str, str], xr.DataArray]
-    constraint_dual_arrays: Dict[Tuple[str, str], xr.DataArray] = field(
+    var_solution_arrays: Mapping[Tuple[str, str], xr.DataArray]
+    constraint_dual_arrays: Mapping[Tuple[str, str], xr.DataArray] = field(
         default_factory=dict
     )
-    var_reduced_cost_arrays: Dict[Tuple[str, str], xr.DataArray] = field(
+    var_reduced_cost_arrays: Mapping[Tuple[str, str], xr.DataArray] = field(
         default_factory=dict
     )
-    var_lower_bound_arrays: Dict[Tuple[str, str], xr.DataArray] = field(
+    var_lower_bound_arrays: Mapping[Tuple[str, str], xr.DataArray] = field(
         default_factory=dict
     )
-    var_upper_bound_arrays: Dict[Tuple[str, str], xr.DataArray] = field(
+    var_upper_bound_arrays: Mapping[Tuple[str, str], xr.DataArray] = field(
         default_factory=dict
     )
 

@@ -23,8 +23,10 @@ and :func:`~gems_runner.simulation.vectorized_builder._linopy_add` for backward
 compatibility with callers that import them from this module.
 """
 
+import functools
+import itertools
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 import linopy
 import numpy as np
@@ -49,6 +51,14 @@ from gems_runner.simulation.vectorized_builder import (
     VectorizedExpr,
     _linopy_add,
 )
+
+
+def _is_linear_expr(expr: VectorizedExpr) -> bool:
+    return isinstance(expr, (linopy.Variable, linopy.LinearExpression))
+
+
+def _to_linexpr(expr: VectorizedExpr) -> linopy.LinearExpression:
+    return expr.to_linexpr() if isinstance(expr, linopy.Variable) else expr  # type: ignore[return-value]
 
 
 @dataclass(kw_only=True)
@@ -105,10 +115,20 @@ class VectorizedLinearExprBuilder(VectorizedBuilderBase[VectorizedExpr]):
         the left so linopy's ``__add__`` / ``__radd__`` handles DataArrays.
         """
         operands = [visit(op, self) for op in node.operands]
-        result: VectorizedExpr = operands[0]
-        for op in operands[1:]:
-            result = _linopy_add(result, op)
-        return result
+        # Runs of linear operands are merged at once: each `+` copies all the
+        # terms accumulated so far.
+        merged: List[VectorizedExpr] = []
+        for is_linear, run in itertools.groupby(operands, key=_is_linear_expr):
+            expressions = list(run)
+            if is_linear and len(expressions) > 1:
+                expressions = [
+                    linopy.merge(
+                        [_to_linexpr(e) for e in expressions],
+                        cls=linopy.LinearExpression,
+                    )
+                ]
+            merged.extend(expressions)
+        return functools.reduce(_linopy_add, merged)
 
     def power(self, node: PowerNode) -> VectorizedExpr:
         base = visit(node.left, self)
