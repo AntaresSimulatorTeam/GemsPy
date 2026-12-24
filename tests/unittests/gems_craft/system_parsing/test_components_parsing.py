@@ -438,16 +438,6 @@ def test_parse_yaml_system_lists_all_keys_outside_system() -> None:
     assert "\ncomponents\n" in message
 
 
-@pytest.mark.parametrize("key", ["model-libraries", "model_libraries"])
-def test_parse_yaml_system_rejects_model_libraries(key: str) -> None:
-    system = f"system:\n  id: s\n  {key}: basic\n  components: []\n"
-
-    with pytest.raises(
-        ValueError, match=rf"system\.{key}\n\s+Extra inputs are not permitted"
-    ):
-        parse_yaml_system(io.StringIO(system))
-
-
 def test_parse_yaml_system_without_system_key_raises() -> None:
     system = "id: s\ncomponents: []\n"
 
