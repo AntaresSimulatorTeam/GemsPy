@@ -27,6 +27,10 @@ from gems_craft.optim_config.validation import validate_optim_config
 from gems_craft.study.folder import load_study
 from gems_craft.study.parsing import OutputFormat
 from gems_craft.study.study import Study
+from gems_runner.simulation.block_solver import (
+    BlockSolver,
+    supports_heuristic_warm_start,
+)
 from gems_runner.simulation.heuristic_runner import (
     apply_thermal_heuristics,
     should_apply_heuristics,
@@ -40,10 +44,6 @@ from gems_runner.simulation.simulation_table import (
 from gems_runner.simulation.table_folder import _TableWriter
 from gems_runner.simulation.table_schema import _empty_frame
 from gems_runner.simulation.time_block import TimeBlock
-from gems_runner.simulation.warm_start import (
-    BlockSolver,
-    supports_heuristic_warm_start,
-)
 
 SIMULATION_TABLE_FOLDER = "simulation_table"
 

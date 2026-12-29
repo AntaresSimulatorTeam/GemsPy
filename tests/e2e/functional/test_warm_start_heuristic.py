@@ -27,10 +27,10 @@ from gems_craft.optim_config.parsing import (
 )
 from gems_runner.session import session as session_module
 from gems_runner.session.session import SimulationSession
-from gems_runner.simulation import warm_start as warm_start_module
+from gems_runner.simulation import block_solver as block_solver_module
+from gems_runner.simulation.block_solver import BlockSolver
 from gems_runner.simulation.heuristic_runner import apply_thermal_heuristics
 from gems_runner.simulation.optimization import OptimizationProblem
-from gems_runner.simulation.warm_start import BlockSolver
 from tests.e2e.functional.thermal_heuristic_helpers import (
     build_thermal_study,
     optim_config_all_models,
@@ -166,7 +166,7 @@ _BASIS_FILE_SOLVERS = [s for s in SOLVERS if s not in PERSISTENT_SOLVERS]
 def test_no_basis_file_is_left(
     solver: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(warm_start_module, "_temporary_root", lambda: str(tmp_path))
+    monkeypatch.setattr(block_solver_module, "_temporary_root", lambda: str(tmp_path))
 
     _objectives("one_cluster", "accurate", solver, True, "sequential")
 
@@ -177,7 +177,7 @@ def test_no_basis_file_is_left(
 def test_no_basis_file_is_left_when_the_block_fails(
     solver: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(warm_start_module, "_temporary_root", lambda: str(tmp_path))
+    monkeypatch.setattr(block_solver_module, "_temporary_root", lambda: str(tmp_path))
     problem, _ = thermal_problem("one_cluster", "accurate", WEEK, solver)
 
     with pytest.raises(RuntimeError, match="heuristic failed"):

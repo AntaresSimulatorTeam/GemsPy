@@ -10,8 +10,10 @@
 #
 # This file is part of the Antares project.
 
-"""Warm start of the 2nd solve of a block, after the heuristics
-(``solver-options.warm-start-heuristic``, see docs/user-guide/optim-config.md).
+"""Solve of a block: once, or twice around the heuristics.
+
+With ``solver-options.warm-start-heuristic`` (see
+docs/user-guide/optim-config.md), the 2nd solve starts from the 1st:
 
 - HiGHS, Gurobi, Xpress: the solver is kept between the two solves, and linopy
   passes it only the bounds the heuristics changed.
