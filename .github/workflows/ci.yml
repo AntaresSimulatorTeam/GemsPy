@@ -24,6 +24,9 @@ jobs:
           version: 0.13.7
           enable-cache: true
 
+      - name: Install CBC and GLPK
+        run: sudo apt-get update && sudo apt-get install -y coinor-cbc glpk-utils
+
       - name: Install dependencies
         env:
           UV_PYTHON: python
