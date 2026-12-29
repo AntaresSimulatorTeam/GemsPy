@@ -189,8 +189,8 @@ instead of from scratch, in every mode but `benders-decomposition`:
 
 - HiGHS, Gurobi and Xpress keep the solver between the two solves and are only
   given the bounds that changed;
-- CBC, GLPK, CPLEX, SCIP, Mosek, COPT, MindOpt and cuPDLPx start from the basis
-  of the first solve, passed through a temporary file;
+- CBC and GLPK start from the basis of the first solve, passed through a
+  temporary file;
 - other solvers ignore the option, with a warning.
 
 The objective does not change. When several solutions have the same cost, the

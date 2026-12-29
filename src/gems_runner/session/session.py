@@ -159,7 +159,7 @@ class SimulationSession:
         elif not supports_heuristic_warm_start(options.name):
             warnings.warn(
                 "solver-options.warm-start-heuristic has no effect with solver "
-                f"{options.name!r}, which cannot start from a previous solve."
+                f"{options.name!r}, which GemsPy does not warm-start."
             )
 
     # ------------------------------------------------------------------

@@ -17,9 +17,10 @@ docs/user-guide/optim-config.md), the 2nd solve starts from the 1st:
 
 - HiGHS, Gurobi, Xpress: the solver is kept between the two solves, and linopy
   passes it only the bounds the heuristics changed.
-- Other solvers that read a basis: the basis of the 1st solve is passed to the
-  2nd through a temporary file.
-- Other solvers: two solves from scratch.
+- CBC, GLPK: the basis of the 1st solve is passed to the 2nd through a
+  temporary file.
+- Other solvers: two solves from scratch. They are not warm-started, even those
+  linopy can pass a basis to, as long as they are not tested.
 
 A warm start that fails is replaced by a solve from scratch, with a warning.
 """
@@ -38,10 +39,9 @@ from gems_runner.simulation.optimization import OptimizationProblem
 # linopy keeps these solvers between two solves: GemsPy passes them the problem
 # in memory, and linopy can update it there.
 _PERSISTENT_SOLVERS = frozenset(OptimizationProblem._DIRECT_API_SOLVERS)
-# linopy passes these solvers a basis file to start from (warmstart_fn).
-_BASIS_FILE_SOLVERS = frozenset(
-    {"cbc", "glpk", "cplex", "scip", "mosek", "copt", "mindopt", "cupdlpx"}
-)
+# linopy passes these solvers a basis file to start from (warmstart_fn). Only
+# the solvers tested in CI.
+_BASIS_FILE_SOLVERS = frozenset({"cbc", "glpk"})
 
 
 def supports_heuristic_warm_start(solver_name: str) -> bool:

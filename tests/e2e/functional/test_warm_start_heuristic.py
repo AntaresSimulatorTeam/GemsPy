@@ -15,16 +15,22 @@ heuristics, starts from the 1st. The results must not change."""
 
 import warnings
 from pathlib import Path
-from typing import Any, List
+from typing import Any, List, Tuple
 
+import numpy as np
 import pytest
 
+from gems_craft.model.resolve_library import resolve_library
 from gems_craft.optim_config.parsing import (
     OptimConfig,
     ResolutionConfig,
     ResolutionMode,
+    ScenarioScopeConfig,
     SolverOptionsConfig,
+    TimeScopeConfig,
 )
+from gems_craft.study.resolve_components import build_data_base, resolve_system
+from gems_craft.study.study import Study
 from gems_runner.session import session as session_module
 from gems_runner.session.session import SimulationSession
 from gems_runner.simulation import block_solver as block_solver_module
@@ -32,9 +38,15 @@ from gems_runner.simulation.block_solver import BlockSolver
 from gems_runner.simulation.heuristic_runner import apply_thermal_heuristics
 from gems_runner.simulation.optimization import OptimizationProblem
 from tests.e2e.functional.thermal_heuristic_helpers import (
+    CASES,
+    STUDIES_DIR,
+    _base_system,
+    _shared_library,
     build_thermal_study,
     optim_config_all_models,
     optim_config_for,
+    total_output_sum,
+    with_integer_strategy,
 )
 from tests.e2e.functional.warm_start_helpers import (
     PERSISTENT_SOLVERS,
@@ -153,6 +165,123 @@ def test_warm_start_takes_fewer_simplex_iterations(solver: str) -> None:
 
     warm_iterations = simplex_iterations(solver, problem.linopy_model.solver_model)
     assert warm_iterations < _cold_second_solve_iterations(solver)
+
+
+# ---------------------------------------------------------------------------
+# Solver parameters and scenarios on the kept solver
+# ---------------------------------------------------------------------------
+
+# A parameter each persistent solver reads, set to a value that changes no result.
+_TOLERANCE_PARAMETER = {
+    "highs": "primal_feasibility_tolerance",
+    "gurobi": "FeasibilityTol",
+    "xpress": "feastol",
+}
+
+
+def _parameter_value(solver: str, solver_model: Any, name: str) -> float:
+    if solver == "highs":
+        _, value = solver_model.getOptionValue(name)
+        return float(value)
+    if solver == "gurobi":
+        return float(solver_model.getParamInfo(name)[2])
+    return float(getattr(solver_model.controls, name))
+
+
+@pytest.mark.parametrize("solver", solver_params(PERSISTENT_SOLVERS))
+def test_solver_parameters_reach_the_kept_solver(
+    solver: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _TOLERANCE_PARAMETER[solver]
+    # For each 2nd solve: whether the solver was kept, and the parameter's value.
+    second_solves: List[Tuple[bool, float]] = []
+    second_solve = BlockSolver.second_solve
+
+    def recorded(self: BlockSolver) -> None:
+        second_solve(self)
+        solver_model = self._problem.linopy_model.solver_model
+        second_solves.append(
+            (
+                self._persistent is not None,
+                _parameter_value(solver, solver_model, name),
+            )
+        )
+
+    monkeypatch.setattr(BlockSolver, "second_solve", recorded)
+    config = optim_config_for("accurate").model_copy(
+        update={
+            "solver_options": SolverOptionsConfig(
+                name=solver, parameters=f"{name} 2e-7", warm_start_heuristic=True
+            )
+        }
+    )
+
+    SimulationSession(build_thermal_study("one_cluster", "accurate"), config).run()
+
+    assert second_solves == [(True, pytest.approx(2e-7))]
+
+
+def _two_scenario_study(mode: str, folder: Path) -> Study:
+    """``one_cluster`` with a 2nd scenario: 60 % of the demand, 30 hours later.
+    The heuristics bind in both scenarios."""
+    spec = CASES["one_cluster"]
+    system = with_integer_strategy(
+        _base_system(spec.base_dir), spec.thermal_components, mode
+    )
+    load = next(
+        p
+        for c in system.components
+        if c.id == "D"
+        for p in c.parameters
+        if p.id == "load"
+    )
+    load.scenario_dependent = True
+    demand = np.loadtxt(STUDIES_DIR / spec.base_dir / "input/data-series/demand-ts.txt")
+    np.savetxt(
+        folder / "demand-ts.txt", np.column_stack([demand, 0.6 * np.roll(demand, 30)])
+    )
+    return Study(
+        system=resolve_system(system, resolve_library([_shared_library()])),
+        database=build_data_base(system, folder),
+    )
+
+
+@pytest.mark.parametrize("solver", solver_params(PERSISTENT_SOLVERS))
+@pytest.mark.parametrize("mode", ["accurate", "fast"])
+def test_warm_start_with_two_scenarios_in_a_block(
+    solver: str, mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Frontal mode: both scenarios are in the same block, and the heuristics
+    # change bounds along its scenario dimension. 4 days: small enough for the
+    # size-limited Gurobi and Xpress licences.
+    study = _two_scenario_study(mode, tmp_path)
+    variable = "generation_power" if mode == "fast" else "num_units_on"
+
+    def run(warm_start: bool) -> Tuple[float, List[float]]:
+        config = optim_config_for(mode).model_copy(
+            update={
+                "time_scope": TimeScopeConfig(first_time_step=0, last_time_step=95),
+                "scenario_scope": ScenarioScopeConfig(include=[0, 1]),
+                "solver_options": SolverOptionsConfig(
+                    name=solver, warm_start_heuristic=warm_start
+                ),
+            }
+        )
+        table = SimulationSession(study, config).run()
+        totals = [total_output_sum(table, ["G"], variable, s) for s in (0, 1)]
+        return float(table.objective_values()["value"].sum()), totals
+
+    cold_objective, cold_totals = run(False)
+    warm_solves = _record_warm_solves(monkeypatch)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warm_objective, warm_totals = run(True)
+
+    assert cold_totals[0] != pytest.approx(cold_totals[1])
+    assert warm_objective == pytest.approx(cold_objective, rel=1e-9)
+    assert warm_totals == pytest.approx(cold_totals, rel=1e-9)
+    assert warm_solves == [True]
+    assert _warm_start_warnings(caught) == []
 
 
 # ---------------------------------------------------------------------------
@@ -280,11 +409,14 @@ def test_warning_in_benders_mode(monkeypatch: pytest.MonkeyPatch) -> None:
         SimulationSession(build_thermal_study("one_cluster", "accurate"), config).run()
 
 
-def test_warning_with_a_solver_that_cannot_warm_start() -> None:
-    config = _config(optim_config_for("accurate"), "knitro", True)
+# knitro cannot start from a basis; linopy can pass one to cplex, which is not
+# tested here.
+@pytest.mark.parametrize("solver", ["knitro", "cplex"])
+def test_warning_with_a_solver_that_is_not_warm_started(solver: str) -> None:
+    config = _config(optim_config_for("accurate"), solver, True)
     session = SimulationSession(build_thermal_study("one_cluster", "accurate"), config)
 
-    with pytest.warns(UserWarning, match="no effect with solver 'knitro'"):
+    with pytest.warns(UserWarning, match=f"no effect with solver '{solver}'"):
         session._warn_if_warm_start_has_no_effect(ResolutionMode.FRONTAL)
 
 

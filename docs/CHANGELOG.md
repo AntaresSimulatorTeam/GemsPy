@@ -13,8 +13,8 @@ All notable changes to GemsPy are documented here.
   (default `false`): with the `heuristic` integer strategy, the second solve of
   each block starts where the first ended instead of from scratch. Same
   objective, fewer simplex iterations. HiGHS, Gurobi and Xpress keep the solver
-  between the two solves; CBC, GLPK and other solvers that read a basis get it
-  through a temporary file. No effect in `benders-decomposition` mode.
+  between the two solves; CBC and GLPK get the basis through a temporary file.
+  No effect with other solvers or in `benders-decomposition` mode.
 
 ### Changed
 - Xpress now receives the problem in memory through linopy's direct API, like
