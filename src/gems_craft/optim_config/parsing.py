@@ -247,6 +247,9 @@ class SolverOptionsConfig(ModifiedBaseModel):
     name: str = "highs"
     logs: bool = False
     parameters: str = ""
+    # Start the 2nd solve of a block, after the heuristics, from the 1st
+    # (see docs/user-guide/optim-config.md).
+    warm_start_heuristic: bool = False
 
     def parsed_parameters(self) -> Dict[str, Any]:
         """Parse 'KEY VALUE KEY2 VALUE2 ...' into a dict with numeric coercion."""

@@ -11,6 +11,7 @@
 # This file is part of the Antares project.
 
 import gc
+import warnings
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 from uuid import uuid4
@@ -39,6 +40,10 @@ from gems_runner.simulation.simulation_table import (
 from gems_runner.simulation.table_folder import _TableWriter
 from gems_runner.simulation.table_schema import _empty_frame
 from gems_runner.simulation.time_block import TimeBlock
+from gems_runner.simulation.warm_start import (
+    HeuristicWarmStart,
+    supports_heuristic_warm_start,
+)
 
 SIMULATION_TABLE_FOLDER = "simulation_table"
 
@@ -82,6 +87,7 @@ class SimulationSession:
             self.study.database,
         )
         mode = self.optim_config.resolution.mode
+        self._warn_if_warm_start_has_no_effect(mode)
         if mode == ResolutionMode.BENDERS_DECOMPOSITION:
             self._run_benders()
             # Benders produces no simulation table: no table folder either.
@@ -140,6 +146,21 @@ class SimulationSession:
             raise
         writer.finalize()  # the manifest last: the folder is complete
         return SimulationTable.open(folder)
+
+    def _warn_if_warm_start_has_no_effect(self, mode: ResolutionMode) -> None:
+        options = self.optim_config.solver_options
+        if not options.warm_start_heuristic:
+            return
+        if mode == ResolutionMode.BENDERS_DECOMPOSITION:
+            warnings.warn(
+                "solver-options.warm-start-heuristic has no effect in "
+                "benders-decomposition mode, which runs no heuristic."
+            )
+        elif not supports_heuristic_warm_start(options.name):
+            warnings.warn(
+                "solver-options.warm-start-heuristic has no effect with solver "
+                f"{options.name!r}, which cannot start from a previous solve."
+            )
 
     # ------------------------------------------------------------------
     # Resolution strategies: the rows of the run, block by block
@@ -324,6 +345,17 @@ class SimulationSession:
             ),
             **self.optim_config.solver_options.parsed_parameters(),
         }
+        if (
+            self._apply_heuristics
+            and self.optim_config.solver_options.warm_start_heuristic
+        ):
+            with HeuristicWarmStart(problem, solver_name, solver_kwargs) as warm:
+                warm.first_solve()
+                self._check_solved(problem)
+                apply_thermal_heuristics(problem, self.optim_config, scenario_ids)
+                warm.second_solve()
+            self._check_solved(problem)
+            return problem
         problem.solve(solver_name=solver_name, **solver_kwargs)
         self._check_solved(problem)
         if self._apply_heuristics:

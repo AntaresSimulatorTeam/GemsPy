@@ -170,6 +170,7 @@ the scenarios and the data-series file.
 | `name` | str | `"highs"` | Solver name: `"highs"` (default), `"xpress"`, or `"gurobi"` |
 | `logs` | bool | `false` | Print solver output to stdout |
 | `parameters` | str | `""` | Space-separated `key=value` pairs forwarded as solver options |
+| `warm-start-heuristic` | bool | `false` | Start the second solve of a block, after the [heuristics](#heuristics-integer-strategy-and-thermal-heuristics), from the first (see below) |
 
 > **Note** — Xpress (≥ 9.8) and Gurobi (≥ 10.0) require their respective Python
 > packages and a valid licence.
@@ -178,6 +179,34 @@ the scenarios and the data-series file.
 HiGHS, `OutputFlag` for Gurobi and `outputlog` for Xpress. The same option set
 explicitly in `parameters` takes precedence. HiGHS always prints its one-line
 `Running HiGHS ...` banner when the solver starts, even with `logs: false`.
+
+### Warm start after the heuristics
+
+When a component uses the `heuristic` integer strategy, each block is solved
+twice: the heuristics tighten variable bounds after the first solve. With
+`warm-start-heuristic: true`, the second solve starts where the first ended
+instead of from scratch, in every mode but `benders-decomposition`:
+
+- HiGHS, Gurobi and Xpress keep the solver between the two solves and are only
+  given the bounds that changed;
+- CBC, GLPK, CPLEX, SCIP, Mosek, COPT, MindOpt and cuPDLPx start from the basis
+  of the first solve, passed through a temporary file;
+- other solvers ignore the option, with a warning.
+
+The objective does not change. When several solutions have the same cost, the
+values chosen for each timestep can. A warm start that fails is replaced by a
+solve from scratch, with a warning.
+
+The gain is on LP solves with the simplex method, the default for the solvers
+above. A solver set to an interior-point method in `parameters` gains nothing;
+HiGHS and GLPK also ignore the starting point on a MIP, i.e. when a component
+uses the `exact` strategy.
+
+~~~ yaml
+solver-options:
+  name: highs
+  warm-start-heuristic: true
+~~~
 
 ---
 
