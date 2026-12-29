@@ -73,7 +73,6 @@ should use this mapping:
 
 ~~~ yaml
 system:
-  model-libraries: my_library
   components:
     - id: wind_north
       model: my_library.wind

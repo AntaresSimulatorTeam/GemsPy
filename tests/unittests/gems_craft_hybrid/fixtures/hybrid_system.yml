@@ -1,5 +1,4 @@
 system:
-  model-libraries: hybrid_basic
   components:
     - id: N
       model: hybrid_basic.node

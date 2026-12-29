@@ -87,7 +87,6 @@ The second category of input files mentioned above corresponds to system files. 
 
 ~~~yaml
 system:
-  model-libraries: basic
   nodes:
     - id: N
       model: basic.node

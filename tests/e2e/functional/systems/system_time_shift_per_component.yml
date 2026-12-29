@@ -31,7 +31,6 @@
 #
 # Expected objective = 10 * unsupplied_cost(100) + 10 * spillage_cost(1) = 1010.
 system:
-  model-libraries: time_shift_test
 
   components:
     - id: N

@@ -39,7 +39,6 @@ def dispatch_series_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def dispatch_system_yml() -> str:
     return """\
 system:
-  model-libraries: basic
   components:
     - id: D
       model: basic.demand

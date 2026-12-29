@@ -428,14 +428,14 @@ connections:
 
 
 def test_parse_yaml_system_lists_all_keys_outside_system() -> None:
-    system = "system:\n  id: s\nconnections: []\nmodel-libraries: lib\n"
+    system = "system:\n  id: s\nconnections: []\ncomponents: []\n"
 
     with pytest.raises(ValueError) as error:
         parse_yaml_system(io.StringIO(system))
     message = str(error.value)
     assert "2 validation errors" in message
     assert "\nconnections\n" in message
-    assert "\nmodel-libraries\n" in message
+    assert "\ncomponents\n" in message
 
 
 def test_parse_yaml_system_without_system_key_raises() -> None:

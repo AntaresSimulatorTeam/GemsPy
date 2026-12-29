@@ -185,7 +185,6 @@ def test_build_data_float_scenario_dependent_raises() -> None:
 
 _SYSTEM_WITH_PARAM_GROUP = """\
 system:
-  model-libraries: basic
   components:
     - id: G
       model: basic.generator
@@ -271,7 +270,6 @@ def test_database_get_data_missing_key_raises() -> None:
 
 _SYSTEM_WITH_WIND = """\
 system:
-  model-libraries: basic
   components:
     - id: wind_farm
       model: basic.generator
