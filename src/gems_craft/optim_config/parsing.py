@@ -247,6 +247,7 @@ class SolverOptionsConfig(ModifiedBaseModel):
     name: str = "highs"
     logs: bool = False
     parameters: str = ""
+    warm_start_heuristic: bool = False
 
     def parsed_parameters(self) -> Dict[str, Any]:
         """Parse 'KEY VALUE KEY2 VALUE2 ...' into a dict with numeric coercion."""
