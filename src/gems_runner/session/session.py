@@ -41,7 +41,7 @@ from gems_runner.simulation.table_folder import _TableWriter
 from gems_runner.simulation.table_schema import _empty_frame
 from gems_runner.simulation.time_block import TimeBlock
 from gems_runner.simulation.warm_start import (
-    HeuristicWarmStart,
+    BlockSolver,
     supports_heuristic_warm_start,
 )
 
@@ -345,23 +345,17 @@ class SimulationSession:
             ),
             **self.optim_config.solver_options.parsed_parameters(),
         }
-        if (
+        warm_start = (
             self._apply_heuristics
             and self.optim_config.solver_options.warm_start_heuristic
-        ):
-            with HeuristicWarmStart(problem, solver_name, solver_kwargs) as warm:
-                warm.first_solve()
-                self._check_solved(problem)
+        )
+        with BlockSolver(problem, solver_name, solver_kwargs, warm_start) as solver:
+            solver.first_solve()
+            self._check_solved(problem)
+            if self._apply_heuristics:
                 apply_thermal_heuristics(problem, self.optim_config, scenario_ids)
-                warm.second_solve()
-            self._check_solved(problem)
-            return problem
-        problem.solve(solver_name=solver_name, **solver_kwargs)
-        self._check_solved(problem)
-        if self._apply_heuristics:
-            apply_thermal_heuristics(problem, self.optim_config, scenario_ids)
-            problem.solve(solver_name=solver_name, **solver_kwargs)
-            self._check_solved(problem)
+                solver.second_solve()
+                self._check_solved(problem)
         return problem
 
     @staticmethod

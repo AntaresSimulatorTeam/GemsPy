@@ -52,10 +52,11 @@ def _temporary_root() -> Optional[str]:
     return shm if os.path.isdir(shm) and os.access(shm, os.W_OK) else None
 
 
-class HeuristicWarmStart:
-    """The two solves of a block with heuristics, the 2nd starting from the 1st.
+class BlockSolver:
+    """Solves a block: once, or twice with the heuristics in between. With
+    *warm_start*, the 2nd solve starts from the 1st.
 
-    Use as a context manager around both solves: the basis file, if any, is
+    Use as a context manager around the solves: the basis file, if any, is
     removed on exit, also when the block fails.
     """
 
@@ -64,16 +65,19 @@ class HeuristicWarmStart:
         problem: OptimizationProblem,
         solver_name: str,
         solver_options: Dict[str, Any],
+        warm_start: bool = True,
     ) -> None:
         self._problem = problem
         self._solver_name = solver_name
         self._options = solver_options
+        self._warm_start = warm_start
         self._persistent: Optional[Solver] = None
         self._folder: Optional[tempfile.TemporaryDirectory[str]] = None
 
-    def __enter__(self) -> "HeuristicWarmStart":
+    def __enter__(self) -> "BlockSolver":
         if (
-            self._solver_name not in _PERSISTENT_SOLVERS
+            self._warm_start
+            and self._solver_name not in _PERSISTENT_SOLVERS
             and self._solver_name in _BASIS_FILE_SOLVERS
         ):
             self._folder = tempfile.TemporaryDirectory(
@@ -96,7 +100,7 @@ class HeuristicWarmStart:
         return None if self._folder is None else Path(self._folder.name) / "basis.bas"
 
     def first_solve(self) -> None:
-        if self._solver_name in _PERSISTENT_SOLVERS:
+        if self._warm_start and self._solver_name in _PERSISTENT_SOLVERS:
             try:
                 self._persistent = self._solve_with_a_persistent_solver()
                 return
@@ -112,7 +116,8 @@ class HeuristicWarmStart:
     def second_solve(self) -> None:
         warm_solve = self._warm_solve()
         if warm_solve is None:
-            # No warm start possible (e.g. no basis written after a MIP solve).
+            # No warm start: not asked for, or nothing to start from (e.g. no
+            # basis written after a MIP solve).
             self._solve()
             return
         try:

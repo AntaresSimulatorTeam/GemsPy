@@ -30,7 +30,7 @@ from gems_runner.session.session import SimulationSession
 from gems_runner.simulation import warm_start as warm_start_module
 from gems_runner.simulation.heuristic_runner import apply_thermal_heuristics
 from gems_runner.simulation.optimization import OptimizationProblem
-from gems_runner.simulation.warm_start import HeuristicWarmStart
+from gems_runner.simulation.warm_start import BlockSolver
 from tests.e2e.functional.thermal_heuristic_helpers import (
     build_thermal_study,
     optim_config_all_models,
@@ -93,14 +93,14 @@ def _warm_start_warnings(caught: List[warnings.WarningMessage]) -> List[str]:
 def _record_warm_solves(monkeypatch: pytest.MonkeyPatch) -> List[bool]:
     """For each 2nd solve, whether it was warm-started."""
     warm_solves: List[bool] = []
-    warm_solve = HeuristicWarmStart._warm_solve
+    warm_solve = BlockSolver._warm_solve
 
-    def recorded(self: HeuristicWarmStart) -> Any:
+    def recorded(self: BlockSolver) -> Any:
         solve_function = warm_solve(self)
         warm_solves.append(solve_function is not None)
         return solve_function
 
-    monkeypatch.setattr(HeuristicWarmStart, "_warm_solve", recorded)
+    monkeypatch.setattr(BlockSolver, "_warm_solve", recorded)
     return warm_solves
 
 
@@ -146,7 +146,7 @@ def _cold_second_solve_iterations(solver: str) -> int:
 @pytest.mark.parametrize("solver", solver_params(PERSISTENT_SOLVERS))
 def test_warm_start_takes_fewer_simplex_iterations(solver: str) -> None:
     problem, config = thermal_problem("one_cluster", "accurate", WEEK, solver)
-    with HeuristicWarmStart(problem, solver, quiet_options(solver)) as warm:
+    with BlockSolver(problem, solver, quiet_options(solver)) as warm:
         warm.first_solve()
         apply_thermal_heuristics(problem, config, [0])
         warm.second_solve()
@@ -181,7 +181,7 @@ def test_no_basis_file_is_left_when_the_block_fails(
     problem, _ = thermal_problem("one_cluster", "accurate", WEEK, solver)
 
     with pytest.raises(RuntimeError, match="heuristic failed"):
-        with HeuristicWarmStart(problem, solver, {}) as warm:
+        with BlockSolver(problem, solver, {}) as warm:
             warm.first_solve()
             assert len(list(tmp_path.iterdir())) == 1
             raise RuntimeError("heuristic failed")
@@ -197,7 +197,7 @@ def test_no_basis_file_is_left_when_the_block_fails(
 def _solve_both_with_warm_start_patched(solver: str, patch: Any) -> float:
     """Objective of the two solves, *patch(warm)* being called between them."""
     problem, config = thermal_problem("one_cluster", "accurate", WEEK, solver)
-    with HeuristicWarmStart(problem, solver, quiet_options(solver)) as warm:
+    with BlockSolver(problem, solver, quiet_options(solver)) as warm:
         warm.first_solve()
         apply_thermal_heuristics(problem, config, [0])
         patch(warm)
@@ -216,7 +216,7 @@ def _cold_objective(solver: str) -> float:
 
 @pytest.mark.parametrize("solver", solver_params(PERSISTENT_SOLVERS))
 def test_a_failed_persistent_solve_is_made_again_from_scratch(solver: str) -> None:
-    def break_the_solver(warm: HeuristicWarmStart) -> None:
+    def break_the_solver(warm: BlockSolver) -> None:
         def fail(**kwargs: Any) -> None:
             raise RuntimeError("solver lost")
 
@@ -251,7 +251,7 @@ def test_a_failed_basis_file_solve_is_made_again_from_scratch(
 @pytest.mark.parametrize("solver", solver_params(["glpk"]))
 def test_a_warm_start_without_solution_is_made_again_from_scratch(solver: str) -> None:
     # GLPK ends without a solution on an unreadable basis.
-    def corrupt_the_basis(warm: HeuristicWarmStart) -> None:
+    def corrupt_the_basis(warm: BlockSolver) -> None:
         assert warm._basis is not None
         warm._basis.write_text("not a basis file\n")
 
