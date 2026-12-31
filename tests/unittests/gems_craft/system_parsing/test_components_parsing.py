@@ -1,6 +1,7 @@
 import io
 from pathlib import Path
 
+import numpy as np
 import pytest
 from yaml import dump, safe_load
 
@@ -19,7 +20,7 @@ from gems_craft.study.parsing import (
     parse_yaml_system,
     write_yaml_system,
 )
-from gems_craft.study.resolve_components import resolve_system
+from gems_craft.study.resolve_components import build_data_base, resolve_system
 from gems_craft.study.validation import check_component_models
 
 COMPO_FILE = Path(__file__).parent / "systems/system.yml"
@@ -523,3 +524,62 @@ components:
     assert system.components[0].id == "001"
     assert system.components[0].properties is not None
     assert system.components[0].properties[0].value == "no"
+
+
+@pytest.mark.parametrize("series", ["no", "yes", "true"])
+def test_ambiguous_series_name_loads_into_database(tmp_path: Path, series: str) -> None:
+    (tmp_path / f"{series}.txt").write_text("2.5\n3.5\n")
+    system = parse_yaml_system(io.StringIO(f"""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.generator
+      parameters:
+        - id: availability
+          value: {series}
+          time-dependent: true
+        - id: capacity
+          value: 100
+"""))
+    database = build_data_base(system, tmp_path)
+    assert system.id == "no"
+    np.testing.assert_array_equal(
+        database.get_values("001", "availability", [0, 1], None), [2.5, 3.5]
+    )
+    assert database.get_values("001", "capacity", None, None) == 100
+
+
+def test_boolean_like_constant_reports_numeric_requirement(tmp_path: Path) -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  components:
+    - id: c
+      model: lib.m
+      parameters:
+        - id: p
+          value: true
+"""))
+    with pytest.raises(ValueError, match="float value is expected.*true"):
+        build_data_base(system, tmp_path)
+
+
+def test_system_round_trip_preserves_ambiguous_strings(tmp_path: Path) -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.model
+      parameters:
+        - id: yes
+          value: no
+          time-dependent: true
+      properties:
+        - id: 010
+          value: 001
+"""))
+    path = tmp_path / "system.yml"
+    write_yaml_system(system, path)
+    with path.open() as stream:
+        assert parse_yaml_system(stream) == system

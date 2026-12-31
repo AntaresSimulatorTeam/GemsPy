@@ -12,13 +12,16 @@
 import typing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from pydantic import ConfigDict, Field, ValidationError
 from yaml import safe_dump
 
 from gems_craft.utils import ModifiedBaseModel
-from gems_craft.yaml_loader import load_schema_yaml
+from gems_craft.yaml_loader import YamlNumericText, load_yaml_model
+
+ExpressionText = Annotated[str, YamlNumericText()]
+OptionalExpressionText = Annotated[Optional[str], YamlNumericText()]
 
 
 class ParameterSchema(ModifiedBaseModel):
@@ -43,16 +46,16 @@ class VariableSchema(_ExpressionSchema):
     id: str
     time_dependent: bool = True
     scenario_dependent: bool = True
-    lower_bound: Optional[str] = None
-    upper_bound: Optional[str] = None
+    lower_bound: OptionalExpressionText = None
+    upper_bound: OptionalExpressionText = None
     variable_type: str = "continuous"
 
 
 class ConstraintSchema(_ExpressionSchema):
     id: str
-    expression: str
-    lower_bound: Optional[str] = None
-    upper_bound: Optional[str] = None
+    expression: ExpressionText
+    lower_bound: OptionalExpressionText = None
+    upper_bound: OptionalExpressionText = None
 
 
 class FieldSchema(ModifiedBaseModel):
@@ -87,7 +90,7 @@ class ModelPortSchema(ModifiedBaseModel):
 class PortFieldDefinitionSchema(_ExpressionSchema):
     port: str
     field: str
-    definition: str
+    definition: ExpressionText
 
 
 class PropertySchema(ModifiedBaseModel):
@@ -96,13 +99,13 @@ class PropertySchema(ModifiedBaseModel):
 
 class ObjectiveContributionSchema(_ExpressionSchema):
     id: str
-    expression: str
+    expression: ExpressionText
 
 
 @dataclass
 class ExtraOutputSchema(_ExpressionSchema):
     id: str
-    expression: str
+    expression: ExpressionText
 
 
 class ModelSchema(ModifiedBaseModel):
@@ -140,9 +143,7 @@ class LibraryFileSchema(ModifiedBaseModel):
 
 def parse_yaml_library(input: typing.TextIO) -> LibrarySchema:
     try:
-        return LibraryFileSchema.model_validate(
-            load_schema_yaml(input, LibraryFileSchema)
-        ).library
+        return load_yaml_model(input, LibraryFileSchema).library
     except ValidationError as e:
         name = getattr(input, "name", "<string>")
         raise ValueError(f"Invalid library file {name}: {e}") from e

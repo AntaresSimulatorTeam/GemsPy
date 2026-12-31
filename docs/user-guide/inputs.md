@@ -68,6 +68,29 @@ database = build_data_base(input_system, Path(series_dir))
 `build_data_base()` reads all timeseries files referenced by the system
 (`.txt` or `.csv`) from `series_dir`.
 
+### YAML scalar values
+
+String fields such as identifiers and data-series names preserve their text:
+unquoted `no`, `001`, and `2026-12-11` are read as those strings. YAML nulls
+(`null`, `~`, or an empty value) remain null; quote them to use them as text.
+Boolean fields such as `time-dependent` retain YAML boolean semantics.
+
+Library expression fields accept expressions as strings or plain YAML numbers.
+Unquoted numbers use PyYAML's YAML 1.1 numeric interpretation before being
+converted to expressions: for example, `010` means 8, `.5` means 0.5, and
+`1.0e+3` means 1000. Quoted values are expression text as written; use `10`
+for a decimal value of ten.
+
+For component parameter values, unquoted numbers are numeric constants and
+strings are data-series names. Boolean-like values such as `no` and `true` are
+also interpreted as data-series names. If a study previously used YAML booleans
+as numeric constants, replace them with `0` or `1`.
+
+The public `gems_craft.load_schema_yaml(stream, schema)` returns raw YAML data;
+validate it with the supplied Pydantic schema. Schema-aware traversal supports
+nested models, lists, tuples, nullable types, scalar unions, and simple field
+aliases. Other annotations use ordinary PyYAML construction.
+
 ### Assembling a Study
 
 Once you have `system` and `database`, wrap them in a `Study`:
@@ -122,7 +145,6 @@ with open("hybrid_system.yml") as f:
     system = parse_yaml_hybrid_system(f)
 write_yaml_system(system, Path("output/hybrid_system.yml"))
 ~~~
-
 
 
 

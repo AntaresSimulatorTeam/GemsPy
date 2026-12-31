@@ -19,6 +19,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from gems_craft import load_schema_yaml
+from gems_craft.yaml_loader import YamlNumericText
 
 
 class Choice(Enum):
@@ -144,6 +145,66 @@ root:
     assert result.field_name == "no"
     assert result.values == ["001"]
     assert result.flag is False
+
+
+def test_numeric_expression_aliases_are_interpreted_per_field() -> None:
+    class Model(BaseModel):
+        model_config = ConfigDict(coerce_numbers_to_str=True)
+        id: str
+        expression: Annotated[str, YamlNumericText()]
+        optional: Optional[Annotated[str, YamlNumericText()]] = None
+
+    raw = load_schema_yaml(
+        "id: &value 010\nexpression: *value\noptional: *value\n", Model
+    )
+    assert Model.model_validate(raw) == Model(id="010", expression="8", optional="8")
+    quoted = load_schema_yaml('id: x\nexpression: "010"\n', Model)
+    assert Model.model_validate(quoted).expression == "010"
+
+
+def test_schema_field_aliases_override_implicit_key_typing() -> None:
+    class Model(BaseModel):
+        enabled: str = Field(alias="on")
+        version: str = Field(alias="001")
+
+    assert Model.model_validate(load_schema_yaml("on: no\n001: yes", Model)) == Model(
+        on="no", **{"001": "yes"}
+    )
+
+
+def test_schema_alias_still_validates_explicit_key_tag() -> None:
+    class Model(BaseModel):
+        field: str = Field(alias="on")
+
+    with pytest.raises(ValueError):
+        load_schema_yaml("!!int on: value", Model)
+
+
+def test_mixed_union_distinguishes_quoted_and_unquoted_numbers() -> None:
+    class Model(BaseModel):
+        quoted: Union[float, str]
+        numeric: Union[float, str]
+
+    result = Model.model_validate(
+        load_schema_yaml('quoted: "001"\nnumeric: 001\n', Model)
+    )
+    assert result.quoted == "001"
+    assert result.numeric == 1.0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "!unknown {root: {field-name: a, values: []}}",
+        "root: !unknown {field-name: a, values: []}",
+        "root: {field-name: a, values: !unknown []}",
+        "root: {field-name: a, values: !!map []}",
+        "root: !!seq {field-name: a, values: []}",
+    ],
+)
+def test_unknown_and_incompatible_collection_tags_are_rejected(text: str) -> None:
+    with pytest.raises(yaml.constructor.ConstructorError):
+        load_schema_yaml(text, Root)
 
 
 @pytest.mark.parametrize("value", ["null", "[no]", "{a: no}"])

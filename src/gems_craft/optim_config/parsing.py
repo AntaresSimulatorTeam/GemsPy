@@ -26,7 +26,7 @@ from pydantic import (
 
 from gems_craft.study.parsing import HeuristicId
 from gems_craft.utils import ModifiedBaseModel
-from gems_craft.yaml_loader import load_schema_yaml
+from gems_craft.yaml_loader import load_yaml_model
 
 
 class ElementLocation(str, Enum):
@@ -392,9 +392,7 @@ def load_optim_config(config_path: Path) -> Optional[OptimConfig]:
         return None
     try:
         with config_path.open() as config_file:
-            config = OptimConfig.model_validate(
-                load_schema_yaml(config_file, OptimConfig)
-            )
+            config = load_yaml_model(config_file, OptimConfig)
     except ValidationError as e:
         raise ValueError(f"Invalid {config_path.stem}: {e}")
 

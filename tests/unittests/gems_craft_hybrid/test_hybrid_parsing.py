@@ -408,3 +408,21 @@ system:
     assert system.thermal_capacity_connections[0].thermal_component == (
         ThermalComponentSchema(area="no", cluster_id="001")
     )
+
+
+def test_hybrid_system_round_trip_preserves_ambiguous_strings(tmp_path: Path) -> None:
+    system = parse_yaml_hybrid_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.generator
+  area-connections:
+    - component: 001
+      port: yes
+      area: no
+"""))
+    path = tmp_path / "system.yml"
+    write_yaml_system(system, path)
+    with path.open() as stream:
+        assert parse_yaml_hybrid_system(stream) == system

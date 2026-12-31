@@ -10,8 +10,10 @@ All notable changes to GemsPy are documented here.
   optimization configs now preserves unquoted scalar text (such as `no`, `yes`,
   `001`, or `2026-12-11`) for string fields, and preserves non-numeric scalars
   as strings in mixed `float | str` / `int | str` fields while keeping numeric
-  and boolean fields typed as usual. `load_schema_yaml` is exposed publicly on
-  `gems_craft` for external consumers.
+  and boolean fields typed as usual. Numeric expression fields keep their prior
+  YAML numeric interpretation. Boolean-like component parameter values are now
+  interpreted as data-series names; use numeric `0` and `1` for constants.
+  `load_schema_yaml` is exposed publicly on `gems_craft` for external consumers.
 - **Taxonomy display priority** - taxonomy parameters and properties accept an
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
