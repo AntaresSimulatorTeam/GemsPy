@@ -17,6 +17,7 @@ from .expression import (
     AbsNode,
     AdditionNode,
     AllTimeSumNode,
+    BlockIndexNode,
     CeilNode,
     ComparisonNode,
     DualNode,
@@ -131,6 +132,9 @@ class CopyVisitor(ExpressionVisitorOperations[ExpressionNode]):
 
     def minimum(self, node: MinNode) -> ExpressionNode:
         return MinNode([visit(op, self) for op in node.operands])
+
+    def block_index(self, node: BlockIndexNode) -> ExpressionNode:
+        return BlockIndexNode()
 
     def dual(self, node: DualNode) -> ExpressionNode:
         return DualNode(node.constraint_id)

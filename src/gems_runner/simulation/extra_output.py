@@ -125,6 +125,8 @@ class VectorizedExtraOutputBuilder(VectorizedBuilderBase[xr.DataArray]):
         Keyed by PortFieldId(port_name, field_name).
     block_length:
         Number of time steps in the current time block.
+    block_id:
+        Id of the current time block: the value of ``block_index()``.
     """
 
     var_solution_arrays: Dict[Tuple[str, str], xr.DataArray]
