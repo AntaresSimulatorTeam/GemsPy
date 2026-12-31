@@ -15,9 +15,10 @@ from enum import Enum
 from pathlib import Path
 from typing import List, Optional
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, ValidationError
 
-from gems_craft.utils import ModifiedBaseModel, load_yaml
+from gems_craft.utils import ModifiedBaseModel
+from gems_craft.yaml_loader import load_yaml_model
 
 
 class TaxonomyItem(ModifiedBaseModel):
@@ -56,6 +57,12 @@ class TaxonomySchema(ModifiedBaseModel):
     categories: List[TaxonomyCategory] = Field(default_factory=list)
 
 
+class TaxonomyFileSchema(ModifiedBaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    taxonomy: TaxonomySchema
+
+
 @dataclass
 class Taxonomy:
     id: str
@@ -65,10 +72,17 @@ class Taxonomy:
 
 def load_taxonomy(taxonomy_file: Path) -> Taxonomy:
     with open(taxonomy_file, encoding="utf-8") as f:
-        raw = load_yaml(f)
-    if "taxonomy" not in raw:
-        raise ValueError(f"Missing 'taxonomy' key at root of {taxonomy_file}")
-    data = TaxonomySchema.model_validate(raw["taxonomy"])
+        try:
+            data = load_yaml_model(f, TaxonomyFileSchema).taxonomy
+        except ValidationError as exc:
+            if any(
+                error["loc"] == ("taxonomy",) and error["type"] == "missing"
+                for error in exc.errors()
+            ):
+                raise ValueError(
+                    f"Missing 'taxonomy' key at root of {taxonomy_file}"
+                ) from exc
+            raise
     return Taxonomy(
         id=data.id, description=data.description, categories=data.categories
     )

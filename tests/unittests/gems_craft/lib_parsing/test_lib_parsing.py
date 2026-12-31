@@ -41,7 +41,7 @@ from gems_craft.model import (
     model,
 )
 from gems_craft.model.model import PortFieldDefinition, PortFieldId
-from gems_craft.model.parsing import parse_yaml_library
+from gems_craft.model.parsing import parse_yaml_library, write_yaml_library
 from gems_craft.model.resolve_library import resolve_library
 
 CONSTANT = IndexingStructure(False, False)
@@ -789,6 +789,54 @@ def test_plain_numbers_in_expression_fields() -> None:
     assert expressions_equal(model_.objective_contributions["cost"], literal(2))
 
 
+@pytest.mark.parametrize(
+    ("value", "normalized"),
+    [
+        ("001", "1"),
+        ("010", "8"),
+        (".5", "0.5"),
+        ("1.", "1.0"),
+        ("+10", "10"),
+        ("-10", "-10"),
+        ("1_000", "1000"),
+        ("1.0e+3", "1000.0"),
+        ("0x10", "16"),
+        ("1:30", "90"),
+    ],
+)
+def test_numeric_expression_fields_preserve_previous_yaml_semantics(
+    value: str, normalized: str
+) -> None:
+    raw = parse_yaml_library(io.StringIO(_numbers_lib_yaml(value, value, value, value)))
+    expected = parse_yaml_library(
+        io.StringIO(_numbers_lib_yaml(normalized, normalized, normalized, normalized))
+    )
+    assert raw == expected
+    assert resolve_library([raw]) == resolve_library([expected])
+
+
+def test_library_round_trip_preserves_ambiguous_identifiers_and_bounds(
+    tmp_path: Path,
+) -> None:
+    source = """\
+library:
+  id: no
+  models:
+    - id: 001
+      variables:
+        - id: 010
+          upper-bound: 010
+"""
+    library = parse_yaml_library(io.StringIO(source))
+    path = tmp_path / "library.yml"
+    write_yaml_library(library, path)
+    with path.open() as stream:
+        loaded = parse_yaml_library(stream)
+    assert loaded == library
+    variable = resolve_library([loaded])["no"].models["no.001"].variables["010"]
+    assert expressions_equal_if_present(variable.upper_bound, literal(8))
+
+
 def test_parse_yaml_library_rejects_key_outside_library() -> None:
     library = "library:\n  id: lib\nmodels: []\n"
 
@@ -828,3 +876,57 @@ def test_parse_yaml_library_error_names_the_file(tmp_path: Path) -> None:
         with pytest.raises(ValueError) as error:
             parse_yaml_library(f)
     assert f"Invalid library file {library_file}:" in str(error.value)
+
+
+def test_parse_yaml_library_preserves_string_scalars_and_resolves_bounds() -> None:
+    yaml_content = """\
+library:
+  id: no
+  dependencies: [001, yes]
+  version: 001
+  models:
+    - id: 001
+      parameters:
+        - id: no
+          time-dependent: false
+          scenario-dependent: false
+      variables:
+        - id: yes
+          lower-bound: 001
+          upper-bound: no
+          time-dependent: no
+"""
+    library = parse_yaml_library(io.StringIO(yaml_content))
+    assert library.id == "no"
+    assert library.dependencies == ["001", "yes"]
+    assert library.version == "001"
+    assert library.models[0].id == "001"
+    assert library.models[0].parameters[0].id == "no"
+    assert library.models[0].variables[0].id == "yes"
+    assert library.models[0].variables[0].lower_bound == "1"
+    assert library.models[0].variables[0].upper_bound == "no"
+    assert library.models[0].variables[0].time_dependent is False
+
+    # Clear dependencies so resolve_library can resolve this library standalone.
+    library.dependencies = []
+    resolved = resolve_library([library])
+    variable = resolved["no"].models["no.001"].variables["yes"]
+    assert expressions_equal_if_present(variable.lower_bound, literal(1.0))
+    assert expressions_equal_if_present(variable.upper_bound, param("no"))
+
+
+def test_parse_yaml_library_undeclared_string_bound_fails_resolution() -> None:
+    library = parse_yaml_library(io.StringIO("""\
+library:
+  id: test
+  models:
+    - id: m
+      variables:
+        - id: x
+          lower-bound: no
+"""))
+    assert library.models[0].variables[0].lower_bound == "no"
+    with pytest.raises(
+        ParsingException, match="no is not a valid variable or parameter"
+    ):
+        resolve_library([library])

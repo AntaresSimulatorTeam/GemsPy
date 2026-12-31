@@ -164,17 +164,17 @@ def _build_data(
     timeseries_dir: Optional[Path],
 ) -> AbstractDataStructure:
     if isinstance(param_value, str):
+        if not time_dependent and not scenario_dependent:
+            raise ValueError(
+                f"A float value is expected for constant data, got {param_value}"
+            )
         ts_data = load_ts_from_file(param_value, timeseries_dir)
         if time_dependent and scenario_dependent:
             return TimeScenarioSeriesData(ts_data)
         elif time_dependent:
             return TimeSeriesData(dataframe_to_time_series(ts_data))
-        elif scenario_dependent:
-            return ScenarioSeriesData(dataframe_to_scenario_series(ts_data))
         else:
-            raise ValueError(
-                f"A float value is expected for constant data, got {param_value}"
-            )
+            return ScenarioSeriesData(dataframe_to_scenario_series(ts_data))
     else:
         if time_dependent or scenario_dependent:
             raise ValueError(

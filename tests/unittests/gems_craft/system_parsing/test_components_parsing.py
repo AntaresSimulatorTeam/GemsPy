@@ -1,6 +1,7 @@
 import io
 from pathlib import Path
 
+import numpy as np
 import pytest
 from yaml import dump, safe_load
 
@@ -19,7 +20,7 @@ from gems_craft.study.parsing import (
     parse_yaml_system,
     write_yaml_system,
 )
-from gems_craft.study.resolve_components import resolve_system
+from gems_craft.study.resolve_components import build_data_base, resolve_system
 from gems_craft.study.validation import check_component_models
 
 COMPO_FILE = Path(__file__).parent / "systems/system.yml"
@@ -470,3 +471,115 @@ def test_parse_yaml_system_error_names_the_file(tmp_path: Path) -> None:
         with pytest.raises(ValueError) as error:
             parse_yaml_system(f)
     assert f"Invalid system file {system_file}:" in str(error.value)
+
+
+def test_parse_yaml_system_preserves_strings_and_numeric_or_boolean_types() -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.model
+      properties:
+        - id: district
+          value: no
+      parameters:
+        - id: no
+          value: 12.5
+          time-dependent: no
+        - id: series_param
+          value: no
+          time-dependent: yes
+"""))
+    assert system.id == "no"
+    component = system.components[0]
+    assert component.id == "001"
+    assert component.properties is not None
+    assert component.properties[0].id == "district"
+    assert component.properties[0].value == "no"
+    assert component.parameters is not None
+    num_param, str_param = component.parameters
+    assert num_param.id == "no"
+    assert num_param.value == 12.5
+    assert isinstance(num_param.value, float)
+    assert num_param.time_dependent is False
+    assert str_param.value == "no"
+    assert isinstance(str_param.value, str)
+    assert str_param.time_dependent is True
+
+
+def test_load_input_system_preserves_string_scalars(tmp_path: Path) -> None:
+    system_file = tmp_path / "system.yml"
+    system_file.write_text("""\
+id: no
+components:
+  - id: 001
+    model: lib.model
+    properties:
+      - id: district
+        value: no
+""")
+    system = load_input_system(system_file)
+    assert system.id == "no"
+    assert system.components[0].id == "001"
+    assert system.components[0].properties is not None
+    assert system.components[0].properties[0].value == "no"
+
+
+@pytest.mark.parametrize("series", ["no", "yes", "true"])
+def test_ambiguous_series_name_loads_into_database(tmp_path: Path, series: str) -> None:
+    (tmp_path / f"{series}.txt").write_text("2.5\n3.5\n")
+    system = parse_yaml_system(io.StringIO(f"""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.generator
+      parameters:
+        - id: availability
+          value: {series}
+          time-dependent: true
+        - id: capacity
+          value: 100
+"""))
+    database = build_data_base(system, tmp_path)
+    assert system.id == "no"
+    np.testing.assert_array_equal(
+        database.get_values("001", "availability", [0, 1], None), [2.5, 3.5]
+    )
+    assert database.get_values("001", "capacity", None, None) == 100
+
+
+def test_boolean_like_constant_reports_numeric_requirement(tmp_path: Path) -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  components:
+    - id: c
+      model: lib.m
+      parameters:
+        - id: p
+          value: true
+"""))
+    with pytest.raises(ValueError, match="float value is expected.*true"):
+        build_data_base(system, tmp_path)
+
+
+def test_system_round_trip_preserves_ambiguous_strings(tmp_path: Path) -> None:
+    system = parse_yaml_system(io.StringIO("""\
+system:
+  id: no
+  components:
+    - id: 001
+      model: lib.model
+      parameters:
+        - id: yes
+          value: no
+          time-dependent: true
+      properties:
+        - id: 010
+          value: 001
+"""))
+    path = tmp_path / "system.yml"
+    write_yaml_system(system, path)
+    with path.open() as stream:
+        assert parse_yaml_system(stream) == system
