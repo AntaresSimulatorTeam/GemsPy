@@ -95,6 +95,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `ModelDecompositionConfig` (`parsing.py`): per-model assignment of variables/constraints/objective contributions to master or subproblems
 - `HeuristicConfig` (`parsing.py`): per-model binding of a built-in heuristic (`fast`/`accurate`) to the model's own parameters/variables
 - `CarryOverConfig` (`parsing.py`), `parse_carry_over_length` (`carry_over.py`): per-variable carry-over lengths of sequential mode (`models[].carry-over`), an integer or an expression of the model's time-independent parameters. `ResolutionConfig.smallest_overlap` is the bound of every carry-over length
+- `BlockScheduleConfig` (`parsing.py`): `resolution.block-schedule` of sequential mode (`period`, `starts`), blocks starting at every absolute timestep `t` with `t mod period` in `starts`, instead of `block-overlap`. Checked by the `ResolutionConfig` validators, after the mode; its smallest overlap is `block-length` minus the largest gap between consecutive starts (`largest_schedule_gap`)
 
 **`gems_craft/libs/`** — Resolves the path to bundled YAML model libraries shipped with the package.
 
@@ -116,7 +117,7 @@ The codebase is split into three packages along a solver-dependency boundary:
 - `apply_thermal_heuristics` (`heuristic_runner.py`): injects heuristic-derived bounds into a solved problem
 - `find_min_generation_fast` / `find_num_units_accurate` (`thermal_heuristic.py`): the `fast`/`accurate` heuristic functions
 
-**`gems_runner/session/`** — `SimulationSession`, the stateful entry point wrapping a loaded study for interactive solving. With an `output_dir`, it writes the results to one file per scenario in `output_dir/simulation_table/` (`output_format`, Parquet by default, written in row groups of up to 64,000 rows) and returns the stored table: in sequential and parallel modes, the rows of each block as soon as the block is solved; in frontal mode, which solves once, one scenario at a time. Without an `output_dir`, results stay in memory. `run_study` and the `gemspy` CLI always store them, in `<study>/output/<run_id>/simulation_table/`. Benders mode writes no table folder and returns an empty table.
+**`gems_runner/session/`** — `SimulationSession`, the stateful entry point wrapping a loaded study for interactive solving. With an `output_dir`, it writes the results to one file per scenario in `output_dir/simulation_table/` (`output_format`, Parquet by default, written in row groups of up to 64,000 rows) and returns the stored table: in sequential and parallel modes, the rows of each block as soon as the block is solved; in frontal mode, which solves once, one scenario at a time. Without an `output_dir`, results stay in memory. `run_study` and the `gemspy` CLI always store them, in `<study>/output/<run_id>/simulation_table/`. Benders mode writes no table folder and returns an empty table. In sequential mode, `scheduled_starts` yields the block starts (evenly spaced, or from `block-schedule`, whose first block may start before `first-time-step` and is then cut there); `_iter_sequential` skips a block that holds no timestep not already solved.
 
 **`gems_runner/main/`** — the `gemspy` CLI entry point (`main_cli`).
 

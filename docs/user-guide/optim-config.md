@@ -346,8 +346,8 @@ Validation rejects `block-schedule` together with `block-overlap` (even
 `block-overlap: 0`), a gap between consecutive starts larger than
 `block-length` (some timesteps would be in no block), and a
 `carry-over-length` or a [`models[].carry-over`](#carry-over-per-variable-carry-over-lengths)
-length larger than the smallest overlap; the error names the two starts that
-give it.
+length larger than the smallest overlap. With several starts, the error names
+the two that give the largest gap.
 
 
 

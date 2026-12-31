@@ -311,6 +311,10 @@ def test_valid_block_schedule_has_no_error() -> None:
     "fields, message",
     [
         ({"block-overlap": 0}, "cannot be combined"),
+        # Not "'block-overlap' (40) must be < 'block-length' (36)".
+        ({"block-overlap": 40}, "cannot be combined"),
+        # Not about 'block-overlap', which a schedule leaves out.
+        ({"block-length": 0}, "'block-length' must be >= 1, got 0"),
         (
             {"block-overlap": 0, "block-schedule": {"period": 24, "starts": []}},
             "cannot be combined: the schedule sets the overlap of each block; "

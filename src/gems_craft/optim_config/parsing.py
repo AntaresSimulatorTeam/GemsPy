@@ -247,11 +247,11 @@ class ResolutionConfig(ModifiedBaseModel):
 
     @model_validator(mode="after")
     def _reject_sequential_only_fields(self) -> "ResolutionConfig":
-        """'block-overlap' and 'carry-over-length' steer the stitching of
-        consecutive blocks, which only exists in sequential mode.  Reject them
-        elsewhere instead of dropping them silently.  The check is on the keys
-        the user actually wrote (``model_fields_set``), so an explicit
-        'block-overlap: 0' is rejected too."""
+        """'block-overlap', 'carry-over-length' and 'block-schedule' steer the
+        stitching of consecutive blocks, which only exists in sequential mode.
+        Reject them elsewhere instead of dropping them silently.  The check is
+        on the keys the user actually wrote (``model_fields_set``), so an
+        explicit 'block-overlap: 0' is rejected too."""
         if self.mode == ResolutionMode.SEQUENTIAL_SUBPROBLEMS:
             return self
         declared = [
@@ -270,6 +270,10 @@ class ResolutionConfig(ModifiedBaseModel):
 
     @model_validator(mode="after")
     def _validate_block_overlap(self) -> "ResolutionConfig":
+        # With a schedule, any 'block-overlap' is refused as such by
+        # `_validate_block_schedule`.
+        if self.block_schedule is not None:
+            return self
         if self.block_overlap < 0:
             raise ValueError(f"'block-overlap' must be >= 0, got {self.block_overlap}")
         if self.block_length is not None and self.block_overlap >= self.block_length:
@@ -283,8 +287,9 @@ class ResolutionConfig(ModifiedBaseModel):
     def _validate_block_schedule(self) -> "ResolutionConfig":
         """With ``block-schedule`` (already rejected outside sequential mode),
         ``period`` and ``starts`` must be valid, ``block-overlap`` must be left
-        out, every timestep must be in a block, and ``carry-over-length`` is
-        required. Its bound is checked with the other carry-over lengths."""
+        out, ``block-length`` must be >= 1 and put every timestep in a block,
+        and ``carry-over-length`` is required. Its bound is checked with the
+        other carry-over lengths."""
         if self.block_schedule is None:
             return self
         errors = []
@@ -298,7 +303,9 @@ class ResolutionConfig(ModifiedBaseModel):
             raise ValueError("; ".join(errors + schedule_errors))
         block_length: int = self.block_length  # type: ignore[assignment]
         gap = self.largest_schedule_gap[2]
-        if gap > block_length:
+        if block_length < 1:
+            errors.append(f"'block-length' must be >= 1, got {block_length}")
+        elif gap > block_length:
             errors.append(
                 f"'block-schedule': {gap} timesteps "
                 f"{self.largest_schedule_gap_label}, more than 'block-length' "
