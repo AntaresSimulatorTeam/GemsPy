@@ -11,7 +11,7 @@
 # This file is part of the Antares project.
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import pytest
 from pydantic import ValidationError
@@ -20,7 +20,6 @@ from gems_craft.optim_config.parsing import (
     OptimConfig,
     ResolutionConfig,
     ResolutionMode,
-    check_block_schedule,
     load_optim_config,
 )
 
@@ -264,7 +263,7 @@ def test_sequential_mode_still_accepts_both_fields() -> None:
 
 
 # ---------------------------------------------------------------------------
-# block-schedule: check_block_schedule and smallest overlap
+# block-schedule: validation and smallest overlap
 # ---------------------------------------------------------------------------
 
 # Auctions at 10h, 12h, 15h and 22h every day.
@@ -281,12 +280,12 @@ def _resolution(**fields: Any) -> Dict[str, Any]:
     }
 
 
-def _errors(resolution: Dict[str, Any], **config: Any) -> List[str]:
-    errors: List[str] = []
-    check_block_schedule(
-        OptimConfig.model_validate({"resolution": resolution, **config}), errors
-    )
-    return errors
+def _error(resolution: Dict[str, Any], **config: Any) -> str:
+    """The message of the single error refusing the config."""
+    with pytest.raises(ValidationError) as excinfo:
+        OptimConfig.model_validate({"resolution": resolution, **config})
+    (error,) = excinfo.value.errors()
+    return str(error["msg"])
 
 
 def test_block_schedule_rejected_outside_sequential() -> None:
@@ -297,7 +296,7 @@ def test_block_schedule_rejected_outside_sequential() -> None:
 
 
 def test_valid_block_schedule_has_no_error() -> None:
-    assert _errors(_resolution()) == []
+    OptimConfig.model_validate({"resolution": _resolution()})
 
 
 @pytest.mark.parametrize(
@@ -320,12 +319,11 @@ def test_valid_block_schedule_has_no_error() -> None:
 )
 def test_invalid_block_schedule(fields: Dict[str, Any], message: str) -> None:
     resolution = {k: v for k, v in _resolution(**fields).items() if v is not None}
-    (error,) = _errors(resolution)
-    assert message in error
+    assert message in _error(resolution)
 
 
 def test_per_variable_lengths_must_fit_in_the_block_schedule() -> None:
-    (error,) = _errors(
+    error = _error(
         _resolution(),
         models=[
             {
@@ -334,7 +332,7 @@ def test_per_variable_lengths_must_fit_in_the_block_schedule() -> None:
             }
         ],
     )
-    assert error.startswith("model 'lib.thermal', variable 'on': 'length' (25)")
+    assert "model 'lib.thermal', variable 'on': 'length' (25)" in error
 
 
 def test_load_optim_config_checks_the_block_schedule(tmp_path: Path) -> None:

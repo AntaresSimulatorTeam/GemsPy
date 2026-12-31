@@ -46,6 +46,7 @@ from typing import Any, Dict, List, Set, Tuple
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from gems_craft.optim_config.parsing import (
     BlockScheduleConfig,
@@ -429,8 +430,8 @@ def test_carry_over_length_is_checked_against_the_schedule(
 ) -> None:
     """The smallest overlap of `period: 6`, `starts: [0, 2]` with
     `block-length: 6` is 2 (from 2 to 6): a longer or omitted
-    `carry-over-length` fails before any block is solved."""
-    with pytest.raises(ValueError, match=match):
+    `carry-over-length` is refused when the config is built."""
+    with pytest.raises(ValidationError, match=match):
         _solve(
             _config(
                 mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
