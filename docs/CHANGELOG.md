@@ -11,9 +11,20 @@ All notable changes to GemsPy are documented here.
   values: an integer, or an expression of the model's time-independent
   parameters evaluated per component and scenario (e.g.
   `max(min_up_duration, min_down_duration)`). Unlisted variables keep
-  `resolution.carry-over-length`. Lengths are checked against `block-overlap`
+  `resolution.carry-over-length`. Lengths are checked against the smallest
+  overlap between blocks (`block-overlap`, or that of `block-schedule`)
   before the first block is solved. In the API: `build_problem(carry_over_lengths=...)`
   and `evaluate_carry_over_lengths` in `gems_runner.simulation` (#341).
+- **Uneven sequential blocks** - in `sequential-subproblems` mode,
+  `resolution.block-schedule` (`period`, `starts`) starts blocks at chosen
+  timesteps of a repeating period, e.g. auctions at 10h, 12h, 15h and 22h
+  every day, instead of every `block-length - block-overlap` timesteps.
+  Blocks are placed from absolute timestep 0, so `time-scope` does not move
+  them; the first block is cut at `first-time-step`. It replaces
+  `block-overlap`, requires `carry-over-length`, and every carry-over length
+  must fit in the schedule's smallest overlap. In the API:
+  `BlockScheduleConfig` in `gems_craft.optim_config.parsing`, and
+  `scheduled_starts` in `gems_runner.session.session`.
 - **Taxonomy display priority** - taxonomy parameters and properties accept an
   optional `display-priority`: `high` or `normal` (default), a UI-only hint on
   which inputs to show first. Exposed as `TaxonomyInputItem.display_priority`
