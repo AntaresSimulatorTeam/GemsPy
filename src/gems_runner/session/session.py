@@ -425,9 +425,14 @@ class SimulationSession:
 
         The returned arrays keep a ``time`` dimension re-indexed to
         ``0 .. n-1``, *n* being the extracted length, so they align with the
-        leading timesteps of the next block's variables.  Only blocks followed by another one are extracted
-        from, and these all have ``block_length`` timesteps, so the window
-        always fits in the solved block.
+        leading timesteps of the next block's variables.
+
+        Only blocks followed by another one are extracted from, and the window
+        always fits in the solved block: every carry-over length is at most
+        the smallest overlap, and each block shares at least that many
+        timesteps with the next one. With a ``block-schedule``, the first
+        block, cut at ``first-time-step``, is shorter, but the cut moves its
+        start, not its end.
 
         Only variables carrying a ``time`` dimension are extracted.
         Time-independent variables (e.g. an investment capacity) are
