@@ -192,42 +192,40 @@ _SEQUENTIAL_ONLY_FIELDS = ("block_overlap", "carry_over_length", "block_schedule
 class BlockScheduleConfig(ModifiedBaseModel):
     """Where the blocks of sequential mode start: at every timestep ``t`` with
     ``t mod period`` in ``starts``, anchored on absolute timestep 0. Used
-    instead of ``block-overlap``."""
+    instead of ``block-overlap``. ``ResolutionConfig`` checks the values, after
+    the mode: a schedule outside sequential mode is reported as such."""
 
     period: StrictInt
     starts: List[StrictInt]
 
-    @model_validator(mode="after")
-    def _validate_starts(self) -> "BlockScheduleConfig":
-        if self.period < 1:
-            raise ValueError(
-                f"'block-schedule': 'period' must be >= 1, got {self.period}"
-            )
-        if not self.starts:
-            raise ValueError("'block-schedule': 'starts' must not be empty")
-        errors = []
-        outside = [start for start in self.starts if not 0 <= start < self.period]
-        if outside:
-            errors.append(
-                f"'block-schedule': 'starts' must be in [0, {self.period}), "
-                f"got {outside}"
-            )
-        decreasing = next(
-            (
-                (start, next_start)
-                for start, next_start in zip(self.starts, self.starts[1:])
-                if start >= next_start
-            ),
-            None,
+
+def _block_schedule_errors(schedule: BlockScheduleConfig) -> List[str]:
+    """What is wrong with the ``period`` and ``starts`` of *schedule*."""
+    if schedule.period < 1:
+        return [f"'block-schedule': 'period' must be >= 1, got {schedule.period}"]
+    if not schedule.starts:
+        return ["'block-schedule': 'starts' must not be empty"]
+    errors = []
+    outside = [start for start in schedule.starts if not 0 <= start < schedule.period]
+    if outside:
+        errors.append(
+            f"'block-schedule': 'starts' must be in [0, {schedule.period}), "
+            f"got {outside}"
         )
-        if decreasing is not None:
-            errors.append(
-                f"'block-schedule': 'starts' must be strictly increasing, got "
-                f"{decreasing[0]} then {decreasing[1]}"
-            )
-        if errors:
-            raise ValueError("; ".join(errors))
-        return self
+    decreasing = next(
+        (
+            (start, next_start)
+            for start, next_start in zip(schedule.starts, schedule.starts[1:])
+            if start >= next_start
+        ),
+        None,
+    )
+    if decreasing is not None:
+        errors.append(
+            f"'block-schedule': 'starts' must be strictly increasing, got "
+            f"{decreasing[0]} then {decreasing[1]}"
+        )
+    return errors
 
 
 class ResolutionConfig(ModifiedBaseModel):
@@ -284,9 +282,9 @@ class ResolutionConfig(ModifiedBaseModel):
     @model_validator(mode="after")
     def _validate_block_schedule(self) -> "ResolutionConfig":
         """With ``block-schedule`` (already rejected outside sequential mode),
-        ``block-overlap`` must be left out, every timestep must be in a block,
-        and ``carry-over-length`` is required. Its bound is checked with the
-        other carry-over lengths."""
+        ``period`` and ``starts`` must be valid, ``block-overlap`` must be left
+        out, every timestep must be in a block, and ``carry-over-length`` is
+        required. Its bound is checked with the other carry-over lengths."""
         if self.block_schedule is None:
             return self
         errors = []
@@ -295,6 +293,9 @@ class ResolutionConfig(ModifiedBaseModel):
                 "'block-schedule' and 'block-overlap' cannot be combined: the "
                 "schedule sets the overlap of each block; remove 'block-overlap'"
             )
+        schedule_errors = _block_schedule_errors(self.block_schedule)
+        if schedule_errors:
+            raise ValueError("; ".join(errors + schedule_errors))
         block_length: int = self.block_length  # type: ignore[assignment]
         gap = self.largest_schedule_gap[2]
         if gap > block_length:

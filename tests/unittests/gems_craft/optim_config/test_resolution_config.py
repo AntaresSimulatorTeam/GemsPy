@@ -288,10 +288,18 @@ def _error(resolution: Dict[str, Any], **config: Any) -> str:
     return str(error["msg"])
 
 
-def test_block_schedule_rejected_outside_sequential() -> None:
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        _SCHEDULE,
+        # An invalid schedule is reported as out of place, not as invalid.
+        {"period": 24, "starts": []},
+    ],
+)
+def test_block_schedule_rejected_outside_sequential(schedule: Dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="'block-schedule' only applies"):
         ResolutionConfig.model_validate(
-            {"mode": "frontal", "block-length": 36, "block-schedule": _SCHEDULE}
+            {"mode": "frontal", "block-length": 36, "block-schedule": schedule}
         )
 
 
@@ -303,6 +311,11 @@ def test_valid_block_schedule_has_no_error() -> None:
     "fields, message",
     [
         ({"block-overlap": 0}, "cannot be combined"),
+        (
+            {"block-overlap": 0, "block-schedule": {"period": 24, "starts": []}},
+            "cannot be combined: the schedule sets the overlap of each block; "
+            "remove 'block-overlap'; 'block-schedule': 'starts' must not be empty",
+        ),
         ({"block-schedule": {"period": 0, "starts": [0]}}, "'period' must be >= 1"),
         ({"block-schedule": {"period": 24, "starts": []}}, "must not be empty"),
         ({"block-schedule": {"period": 24, "starts": [10, 24]}}, "in [0, 24)"),
